@@ -2,7 +2,8 @@
 <html lang="id">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#10191c" />
     <title>Jakarta — Dunia Hidup</title>
     <style>
@@ -111,6 +112,53 @@
       .loading.hidden { opacity: 0; pointer-events: none; }
       .loading span { animation: pulse 1.2s ease-in-out infinite alternate; }
       @keyframes pulse { to { opacity: .4; } }
+
+      /* ===== Kontrol sentuh (HP) ===== */
+      html, body { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+      .touch-ui { display: none; }
+      body.is-touch .touch-ui { display: block; }
+      body.is-touch .controls, body.is-touch .version, body.is-touch .crosshair { display: none; }
+      .joy {
+        position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom));
+        width: 132px; height: 132px; border-radius: 50%; z-index: 4; pointer-events: auto;
+        background: #111a1b99; border: 1px solid #ecf1e533; backdrop-filter: blur(10px); touch-action: none;
+      }
+      .joy-knob {
+        position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%;
+        background: #d3e6b1cc; border: 1px solid #fff5; box-shadow: 0 4px 14px #0006; will-change: transform;
+      }
+      .tbtn {
+        position: fixed; z-index: 4; pointer-events: auto; touch-action: none; display: grid; place-items: center;
+        border-radius: 50%; color: #f1f3eb; font: 700 12px "DM Mono", monospace; letter-spacing: .06em;
+        background: #111a1bb3; border: 1px solid #ecf1e540; backdrop-filter: blur(10px);
+      }
+      .tbtn.active { background: #d3e6b1d9; color: #10191c; }
+      #btnAct { right: max(24px, env(safe-area-inset-right)); bottom: max(34px, env(safe-area-inset-bottom)); width: 78px; height: 78px; font-size: 20px; }
+      #btnRun { right: max(112px, calc(env(safe-area-inset-right) + 88px)); bottom: max(34px, env(safe-area-inset-bottom)); width: 62px; height: 62px; }
+      #btnAct.ready { background: #e4ad67e6; color: #10191c; box-shadow: 0 0 22px #e4ad6788; }
+      .rotate-hint {
+        position: fixed; inset: 0; z-index: 6; display: none; place-items: center; text-align: center; padding: 30px;
+        background: #10191cf2; color: #dce5d2; font: 12px/1.8 "DM Mono", monospace; letter-spacing: .08em;
+      }
+      @media (pointer: coarse) {
+        .topbar { top: max(14px, env(safe-area-inset-top)); left: 16px; right: 16px; }
+        .top-right .pill:nth-child(2) { display: none; }
+        .interaction { bottom: 190px; }
+        .interaction kbd { display: none; }
+        .bottom { bottom: auto; top: calc(max(14px, env(safe-area-inset-top)) + 54px); left: 16px; right: 16px; justify-content: flex-start; }
+      }
+      @media (pointer: coarse) and (orientation: portrait) {
+        .left-panel { left: 16px; top: auto; bottom: 190px; transform: none; width: min(300px, 70vw); }
+        h1 { font-size: 34px; margin: 8px 0 8px; }
+        .description, .rule, .mission-label { display: none; }
+        .mission-note { margin-top: 4px; }
+      }
+      @media (pointer: coarse) and (orientation: landscape) {
+        .left-panel { left: max(190px, 24vw); top: 52%; width: 230px; }
+        h1 { font-size: 30px; }
+        .description, .rule { display: none; }
+        .interaction { bottom: 28px; }
+      }
       @media (max-width: 720px) {
         .topbar { top: 16px; left: 16px; right: 16px; }
         .top-right .pill:nth-child(2) { display: none; }
@@ -154,7 +202,7 @@
       </section>
 
       <div class="crosshair"></div>
-      <div id="interaction" class="interaction"><kbd>E</kbd><span>Ambil pesanan kurir</span></div>
+      <div id="interaction" class="interaction"><kbd>E</kbd><span>Ambil pesanan kurir (tekan tombol E)</span></div>
       <div id="toast" class="toast">Pesanan selesai <strong>+Rp 25.000</strong></div>
       <footer class="bottom">
         <div class="controls">
@@ -165,6 +213,11 @@
         <div class="world-status"><span class="weather-icon">☂</span><span id="weather">HUJAN RINGAN · 28°C</span><span style="color:#65736a">|</span><span>UANG <b id="money" style="color:#d8e6bf">Rp 125.000</b></span></div>
         <div class="version">PROTOTIPE 0.1 &nbsp; / &nbsp; JAKARTA</div>
       </footer>
+    </div>
+    <div class="touch-ui">
+      <div class="joy" id="joy"><div class="joy-knob" id="joyKnob"></div></div>
+      <div class="tbtn" id="btnRun">LARI</div>
+      <div class="tbtn" id="btnAct">E</div>
     </div>
     <div class="loading" id="loading"><span>MENYIAPKAN JAKARTA...</span></div>
 
@@ -178,7 +231,9 @@
 
       const camera = new THREE.PerspectiveCamera(54, innerWidth / innerHeight, 0.1, 180);
       const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+      const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+      document.body.classList.toggle("is-touch", isTouch);
+      renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 1.7));
       renderer.setSize(innerWidth, innerHeight);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -432,11 +487,8 @@
       const missionTitle = document.querySelector("#missionTitle");
       const missionNote = document.querySelector("#missionNote");
       const fmtMoney = value => "Rp " + value.toLocaleString("id-ID");
-      addEventListener("keydown", event => {
-        const key = event.key.toLowerCase();
-        if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
-        keys.add(key);
-        if (key === "e" && player.group.position.distanceTo(deliveryBike.position) < 3.4 && !jobActive && !jobCompleted) {
+      function tryInteract() {
+        if (player.group.position.distanceTo(deliveryBike.position) < 3.4 && !jobActive && !jobCompleted) {
           jobActive = true;
           missionTitle.textContent = "Antar pesanan ke tujuan";
           missionNote.textContent = "Tujuan ada di ujung jalan. Terus berjalan ke arah selatan.";
@@ -445,7 +497,41 @@
           toast.classList.add("show");
           setTimeout(() => toast.classList.remove("show"), 2600);
         }
+      }
+      addEventListener("keydown", event => {
+        const key = event.key.toLowerCase();
+        if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
+        keys.add(key);
+        if (key === "e") tryInteract();
       });
+      // ===== Kontrol sentuh =====
+      const joyVec = { x: 0, y: 0 };
+      let touchRun = false;
+      const joy = document.querySelector("#joy"), knob = document.querySelector("#joyKnob");
+      let joyId = null;
+      function joyMove(e) {
+        const r = joy.getBoundingClientRect(), max = r.width / 2 - 8;
+        let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+        const d = Math.hypot(dx, dy);
+        if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+        knob.style.transform = `translate(${dx}px, ${dy}px)`;
+        const nx = dx / max, ny = dy / max;
+        const m = Math.hypot(nx, ny);
+        if (m < .15) { joyVec.x = 0; joyVec.y = 0; }
+        else { joyVec.x = nx; joyVec.y = ny; }
+        touchRun = m > .92;
+      }
+      function joyEnd() { joyId = null; joyVec.x = 0; joyVec.y = 0; touchRun = false; knob.style.transform = ""; }
+      joy.addEventListener("pointerdown", e => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); joyMove(e); e.preventDefault(); });
+      joy.addEventListener("pointermove", e => { if (e.pointerId === joyId) joyMove(e); });
+      joy.addEventListener("pointerup", joyEnd);
+      joy.addEventListener("pointercancel", joyEnd);
+      const btnRun = document.querySelector("#btnRun"), btnAct = document.querySelector("#btnAct");
+      let runHeld = false;
+      btnRun.addEventListener("pointerdown", e => { runHeld = !runHeld; btnRun.classList.toggle("active", runHeld); e.preventDefault(); });
+      btnAct.addEventListener("pointerdown", e => { tryInteract(); e.preventDefault(); });
+      document.addEventListener("gesturestart", e => e.preventDefault());
+      document.addEventListener("contextmenu", e => e.preventDefault());
       addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
       addEventListener("blur", () => keys.clear());
 
@@ -454,12 +540,13 @@
         const dt = Math.min(clock.getDelta(), .04);
         elapsed += dt;
         const p = player.group.position;
-        const speed = keys.has("shift") ? 8.5 : 5.1;
-        const dx = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0);
-        const dz = (keys.has("s") || keys.has("arrowdown") ? 1 : 0) - (keys.has("w") || keys.has("arrowup") ? 1 : 0);
+        const speed = (keys.has("shift") || runHeld || touchRun) ? 8.5 : 5.1;
+        let dx = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0);
+        let dz = (keys.has("s") || keys.has("arrowdown") ? 1 : 0) - (keys.has("w") || keys.has("arrowup") ? 1 : 0);
+        if (dx === 0 && dz === 0) { dx = joyVec.x; dz = joyVec.y; }
         walking = dx !== 0 || dz !== 0;
         if (walking) {
-          const len = Math.hypot(dx, dz) || 1;
+          const len = Math.max(Math.hypot(dx, dz), 1);
           p.x = THREE.MathUtils.clamp(p.x + dx / len * speed * dt, -5.3, 5.3);
           p.z = THREE.MathUtils.clamp(p.z + dz / len * speed * dt, -69, 69);
           player.group.rotation.y = Math.atan2(-dx, dz);
@@ -473,6 +560,7 @@
 
         const nearBike = p.distanceTo(deliveryBike.position) < 3.4;
         interaction.classList.toggle("visible", nearBike && !jobActive && !jobCompleted);
+        btnAct.classList.toggle("ready", nearBike && !jobActive && !jobCompleted);
         if (jobActive && p.z < -24 && p.z > -40) {
           jobActive = false;
           jobCompleted = true;
@@ -513,6 +601,7 @@
         camera.updateProjectionMatrix();
         renderer.setSize(innerWidth, innerHeight);
       });
+      addEventListener("orientationchange", () => setTimeout(() => dispatchEvent(new Event("resize")), 250));
       setTimeout(() => document.querySelector("#loading").classList.add("hidden"), 900);
     </script>
   </body>
