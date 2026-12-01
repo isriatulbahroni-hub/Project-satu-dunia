@@ -8,6 +8,16 @@ Prototipe gameplay Jakarta Pusat. Jalan, footprint bangunan, dan lokasi usaha di
 2. Pilih **Import** atau **Scan**, lalu pilih `godot/project.godot`.
 3. Jalankan proyek dengan **F6** (scene utama) atau **F5**.
 
+### Ekspor Web dan Vercel
+
+Preset ekspor Web memakai mode single-thread agar dapat berjalan di hosting statis tanpa header cross-origin khusus. Pastikan template ekspor Godot 4.7.2 sudah terpasang, lalu jalankan perintah berikut dari root repositori:
+
+```powershell
+Godot_v4.7.2-stable_win64_console.exe --headless --path godot --export-release Web build\web\index.html
+```
+
+`vercel.json` mengarahkan Vercel untuk menyajikan hasil ekspor dari `godot/build/web`. Hubungkan repositori ini ke Vercel dan deploy ulang setelah ekspor dibuat. Untuk pembaruan berikutnya, ekspor ulang ke folder yang sama lalu commit hasil ekspor bersama perubahan game. Simpanan `user://` di browser bergantung pada izin penyimpanan situs/browser.
+
 Kontrol:
 
 - `W`, `A`, `S`, `D` / tombol panah: berjalan
@@ -44,6 +54,4 @@ Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tes
 
 ## Preview browser
 
-Versi browser lama masih tersedia di `index.html`. Jalankan `python -m http.server 4187` dari folder ini, lalu buka `http://localhost:4187`. Preview browser membutuhkan koneksi internet untuk memuat Three.js.
-
-Proyek belum dikirim ke GitHub.
+Preview browser lama masih tersedia di `index.html`, tetapi berbeda dari game Godot dan bukan halaman yang digunakan deployment Vercel ketika hasil ekspor Web tersedia.

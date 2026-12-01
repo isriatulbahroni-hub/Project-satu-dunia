@@ -1,4 +1,5 @@
 godot/.godot/
 godot/.import/
+godot/build/web/*.import
 __pycache__/
 *.py[cod]
