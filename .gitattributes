@@ -1,0 +1,9 @@
+# Skrip shell harus memakai akhir baris LF agar jalan di Linux/macOS dan CI.
+*.sh text eol=lf
+
+# Aset biner. Git LFS belum diaktifkan: aktifkan baris di bawah hanya setelah
+# 'git lfs install' terpasang di SEMUA perangkat yang melakukan commit.
+# *.glb filter=lfs diff=lfs merge=lfs -text
+# *.png filter=lfs diff=lfs merge=lfs -text
+# *.wav filter=lfs diff=lfs merge=lfs -text
+# *.ogg filter=lfs diff=lfs merge=lfs -text

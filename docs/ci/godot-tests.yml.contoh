@@ -1,0 +1,24 @@
+# Contoh workflow CI. Salin ke .github/workflows/godot-tests.yml (butuh izin menulis ke folder itu).
+# Belum pernah dijalankan; URL unduhan Godot belum diverifikasi.
+name: Uji Godot
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  godot-headless:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: "4.7.2"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unduh Godot
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          echo "GODOT=$PWD/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Jalankan uji
+        # Sementara: hapus continue-on-error setelah terbukti jalan.
+        continue-on-error: true
+        run: bash godot/tests/run_tests.sh
