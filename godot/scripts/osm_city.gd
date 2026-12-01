@@ -3,11 +3,26 @@ extends Node3D
 
 const MAP_DATA_PATH := "res://data/central_jakarta_map.json"
 const BUILDING_COLORS := [
-	Color("#b7ad99"),
-	Color("#c2b18f"),
-	Color("#718080"),
-	Color("#927a6c"),
-	Color("#686e6a")
+	Color("#b9aa91"),
+	Color("#9eaaa5"),
+	Color("#9db2b8"),
+	Color("#bba58c"),
+	Color("#98a7a5"),
+	Color("#c0b49f")
+]
+const OFFICE_BUILDING_COLORS := [
+	Color("#879da2"),
+	Color("#a0b0ad"),
+	Color("#aaa395"),
+	Color("#879ba8")
+]
+const BUSINESS_BUILDING_TYPES := [
+	"bank",
+	"commercial",
+	"government_office",
+	"hotel",
+	"office",
+	"retail"
 ]
 
 var roads: Array = []
@@ -25,6 +40,8 @@ var road_node_ids: Dictionary = {}
 var traffic_node_ids: Dictionary = {}
 var road_point_ids: Array[int] = []
 var traffic_point_ids: Array[int] = []
+var facade_window_count := 0
+var rooftop_unit_count := 0
 
 const NON_VEHICLE_ROADS := [
 	"footway",
@@ -299,14 +316,17 @@ func _build_buildings() -> void:
 			continue
 
 		var building_id: String = building.get("id", str(rendered_count))
-		var color: Color = BUILDING_COLORS[absi(building_id.hash()) % BUILDING_COLORS.size()]
+		var building_type: String = building.get("type", "yes")
+		var color := _building_color(building_id, building_type)
 		var height: float = clampf(float(building.get("height", 7.5)), 3.0, 120.0)
 		var signed_area := _polygon_signed_area(polygon)
 		if absf(signed_area) < 0.01:
 			continue
 
 		_append_roof(surface, polygon, triangulation, height, color, signed_area)
-		_append_building_walls(surface, polygon, height, color, signed_area, collision_faces)
+		_append_building_walls(surface, polygon, height, color, signed_area, building_type, collision_faces)
+		if _append_rooftop_unit(surface, polygon, height, color):
+			rooftop_unit_count += 1
 		rendered_count += 1
 
 	if rendered_count == 0:
@@ -316,6 +336,7 @@ func _build_buildings() -> void:
 	var building_material := StandardMaterial3D.new()
 	building_material.vertex_color_use_as_albedo = true
 	building_material.roughness = 0.9
+	building_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_add_surface(surface, building_material)
 
 	var collision_body := StaticBody3D.new()
@@ -327,8 +348,13 @@ func _build_buildings() -> void:
 	add_child(collision_body)
 
 
+func _building_color(building_id: String, building_type: String) -> Color:
+	var palette: Array = OFFICE_BUILDING_COLORS if building_type in BUSINESS_BUILDING_TYPES else BUILDING_COLORS
+	return palette[absi(building_id.hash()) % palette.size()]
+
+
 func _append_roof(surface: SurfaceTool, polygon: PackedVector2Array, triangles: PackedInt32Array, height: float, color: Color, signed_area: float) -> void:
-	var roof_color := color.darkened(0.13)
+	var roof_color := color.darkened(0.08)
 	for index in range(0, triangles.size(), 3):
 		var a := polygon[triangles[index]]
 		var b := polygon[triangles[index + 1]]
@@ -340,9 +366,48 @@ func _append_roof(surface: SurfaceTool, polygon: PackedVector2Array, triangles: 
 		_add_colored_vertex(surface, Vector3(a.x, height, a.y), roof_color, Vector3.UP)
 		_add_colored_vertex(surface, Vector3(b.x, height, b.y), roof_color, Vector3.UP)
 		_add_colored_vertex(surface, Vector3(c.x, height, c.y), roof_color, Vector3.UP)
+	_append_roof_parapet(surface, polygon, height, color, signed_area)
 
 
-func _append_building_walls(surface: SurfaceTool, polygon: PackedVector2Array, height: float, color: Color, signed_area: float, collision_faces: PackedVector3Array) -> void:
+func _append_roof_parapet(surface: SurfaceTool, polygon: PackedVector2Array, height: float, color: Color, signed_area: float) -> void:
+	var parapet_height := 0.28 if height < 20.0 else 0.45
+	var parapet_depth := 0.16
+	var parapet_color := color.lightened(0.1)
+	for index in range(polygon.size()):
+		var a := polygon[index]
+		var b := polygon[(index + 1) % polygon.size()]
+		var direction := b - a
+		if direction.length_squared() < 0.01:
+			continue
+		var normal := Vector3(direction.y, 0.0, -direction.x).normalized()
+		if signed_area < 0.0:
+			normal = -normal
+
+		var lower_a := Vector3(a.x, height, a.y)
+		var lower_b := Vector3(b.x, height, b.y)
+		var upper_a := lower_a + Vector3.UP * parapet_height
+		var upper_b := lower_b + Vector3.UP * parapet_height
+		_append_facade_quad(surface, lower_a, upper_a, upper_b, lower_b, parapet_color, normal, signed_area)
+
+		var inner_a := upper_a - normal * parapet_depth
+		var inner_b := upper_b - normal * parapet_depth
+		if signed_area > 0.0:
+			_add_colored_vertex(surface, upper_a, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, inner_b, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, upper_b, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, upper_a, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, inner_a, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, inner_b, parapet_color, Vector3.UP)
+		else:
+			_add_colored_vertex(surface, upper_a, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, upper_b, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, inner_b, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, upper_a, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, inner_b, parapet_color, Vector3.UP)
+			_add_colored_vertex(surface, inner_a, parapet_color, Vector3.UP)
+
+
+func _append_building_walls(surface: SurfaceTool, polygon: PackedVector2Array, height: float, color: Color, signed_area: float, building_type: String, collision_faces: PackedVector3Array) -> void:
 	for index in range(polygon.size()):
 		var a := polygon[index]
 		var b := polygon[(index + 1) % polygon.size()]
@@ -361,6 +426,179 @@ func _append_building_walls(surface: SurfaceTool, polygon: PackedVector2Array, h
 		else:
 			_add_building_face(surface, a_bottom, b_top, a_top, color, normal, collision_faces)
 			_add_building_face(surface, a_bottom, b_bottom, b_top, color, normal, collision_faces)
+		facade_window_count += _append_facade_details(surface, a, b, height, color, normal, signed_area, building_type)
+
+
+func _append_facade_details(surface: SurfaceTool, a: Vector2, b: Vector2, height: float, color: Color, normal: Vector3, signed_area: float, building_type: String) -> int:
+	var edge := b - a
+	var edge_length := edge.length()
+	if edge_length < 2.8:
+		return 0
+
+	var floor_count := clampi(floori(height / 3.2), 1, 32)
+	var floor_height := height / float(floor_count)
+	var bay_count := clampi(floori(edge_length / 5.5), 1, 12)
+	var bay_spacing := edge_length / float(bay_count + 1)
+	var window_width := minf(2.0, bay_spacing * 0.72)
+	var window_height := minf(1.9, floor_height * 0.68)
+	var frame_color := color.darkened(0.5)
+	var glass_color := Color("#263f4c") if building_type in BUSINESS_BUILDING_TYPES else Color("#344b52")
+	var reflection_color := Color("#a5bdc0")
+	var window_count := 0
+
+	var base_a := Vector3(a.x, 0.28, a.y) + normal * 0.025
+	var base_b := Vector3(b.x, 0.28, b.y) + normal * 0.025
+	var base_top_a := base_a + Vector3.UP * 0.16
+	var base_top_b := base_b + Vector3.UP * 0.16
+	_append_facade_quad(surface, base_a, base_top_a, base_top_b, base_b, color.darkened(0.18), normal, signed_area)
+
+	for floor_index in range(1, floor_count):
+		var band_y := floor_height * float(floor_index)
+		var band_a := Vector3(a.x, band_y - 0.035, a.y) + normal * 0.018
+		var band_b := Vector3(b.x, band_y - 0.035, b.y) + normal * 0.018
+		_append_facade_quad(
+			surface,
+			band_a,
+			band_a + Vector3.UP * 0.07,
+			band_b + Vector3.UP * 0.07,
+			band_b,
+			color.lightened(0.12),
+			normal,
+			signed_area
+		)
+
+	for floor_index in range(floor_count):
+		var center_y := floor_height * (float(floor_index) + 0.5)
+		var floor_window_height := window_height
+		if floor_index == 0 and building_type in BUSINESS_BUILDING_TYPES:
+			floor_window_height = minf(1.9, floor_height * 0.76)
+			center_y = maxf(center_y, floor_window_height * 0.5 + 0.32)
+		if center_y + floor_window_height * 0.5 > height - 0.18:
+			continue
+
+		for bay_index in range(bay_count):
+			var center_along := bay_spacing * float(bay_index + 1)
+			var half_window := window_width * 0.5
+			var left_point := a + edge * ((center_along - half_window) / edge_length)
+			var right_point := a + edge * ((center_along + half_window) / edge_length)
+			var frame_offset := normal * 0.035
+			var glass_offset := normal * 0.052
+			var bottom_y := center_y - floor_window_height * 0.5
+			var top_y := center_y + floor_window_height * 0.5
+			var frame_left_bottom := Vector3(left_point.x, bottom_y, left_point.y) + frame_offset
+			var frame_left_top := Vector3(left_point.x, top_y, left_point.y) + frame_offset
+			var frame_right_top := Vector3(right_point.x, top_y, right_point.y) + frame_offset
+			var frame_right_bottom := Vector3(right_point.x, bottom_y, right_point.y) + frame_offset
+			_append_facade_quad(
+				surface,
+				frame_left_bottom,
+				frame_left_top,
+				frame_right_top,
+				frame_right_bottom,
+				frame_color,
+				normal,
+				signed_area
+			)
+
+			var glass_inset := 0.1
+			var glass_left := a + edge * ((center_along - half_window + glass_inset) / edge_length)
+			var glass_right := a + edge * ((center_along + half_window - glass_inset) / edge_length)
+			var glass_bottom := bottom_y + 0.1
+			var glass_top := top_y - 0.1
+			var glass_left_bottom := Vector3(glass_left.x, glass_bottom, glass_left.y) + glass_offset
+			var glass_left_top := Vector3(glass_left.x, glass_top, glass_left.y) + glass_offset
+			var glass_right_top := Vector3(glass_right.x, glass_top, glass_right.y) + glass_offset
+			var glass_right_bottom := Vector3(glass_right.x, glass_bottom, glass_right.y) + glass_offset
+			_append_facade_quad(
+				surface,
+				glass_left_bottom,
+				glass_left_top,
+				glass_right_top,
+				glass_right_bottom,
+				glass_color,
+				normal,
+				signed_area
+			)
+
+			var reflection_right := glass_left + edge.normalized() * minf(0.1, window_width * 0.12)
+			var reflection_bottom := glass_bottom + 0.08
+			var reflection_top := glass_top - 0.08
+			_append_facade_quad(
+				surface,
+				Vector3(glass_left.x, reflection_bottom, glass_left.y) + normal * 0.002,
+				Vector3(glass_left.x, reflection_top, glass_left.y) + normal * 0.002,
+				Vector3(reflection_right.x, reflection_top, reflection_right.y) + normal * 0.002,
+				Vector3(reflection_right.x, reflection_bottom, reflection_right.y) + normal * 0.002,
+				reflection_color,
+				normal,
+				signed_area
+			)
+			window_count += 1
+
+	return window_count
+
+
+func _append_facade_quad(surface: SurfaceTool, left_bottom: Vector3, left_top: Vector3, right_top: Vector3, right_bottom: Vector3, color: Color, normal: Vector3, signed_area: float) -> void:
+	if signed_area > 0.0:
+		_add_colored_vertex(surface, left_bottom, color, normal)
+		_add_colored_vertex(surface, left_top, color, normal)
+		_add_colored_vertex(surface, right_top, color, normal)
+		_add_colored_vertex(surface, left_bottom, color, normal)
+		_add_colored_vertex(surface, right_top, color, normal)
+		_add_colored_vertex(surface, right_bottom, color, normal)
+	else:
+		_add_colored_vertex(surface, left_bottom, color, normal)
+		_add_colored_vertex(surface, right_top, color, normal)
+		_add_colored_vertex(surface, left_top, color, normal)
+		_add_colored_vertex(surface, left_bottom, color, normal)
+		_add_colored_vertex(surface, right_bottom, color, normal)
+		_add_colored_vertex(surface, right_top, color, normal)
+
+
+func _append_rooftop_unit(surface: SurfaceTool, polygon: PackedVector2Array, height: float, building_color: Color) -> bool:
+	if height < 12.0 or polygon.size() < 4:
+		return false
+
+	var minimum := Vector2(INF, INF)
+	var maximum := Vector2(-INF, -INF)
+	var center := Vector2.ZERO
+	for point in polygon:
+		minimum.x = minf(minimum.x, point.x)
+		minimum.y = minf(minimum.y, point.y)
+		maximum.x = maxf(maximum.x, point.x)
+		maximum.y = maxf(maximum.y, point.y)
+		center += point
+	var footprint_size := maximum - minimum
+	if footprint_size.x < 7.0 or footprint_size.y < 7.0:
+		return false
+	center /= float(polygon.size())
+
+	var half_x := minf(1.6, footprint_size.x * 0.18)
+	var half_z := minf(1.2, footprint_size.y * 0.18)
+	var base_y := height + 0.02
+	var top_y := base_y + 0.85
+	var front_left_bottom := Vector3(center.x - half_x, base_y, center.y - half_z)
+	var front_left_top := Vector3(center.x - half_x, top_y, center.y - half_z)
+	var front_right_top := Vector3(center.x + half_x, top_y, center.y - half_z)
+	var front_right_bottom := Vector3(center.x + half_x, base_y, center.y - half_z)
+	var back_left_bottom := Vector3(center.x - half_x, base_y, center.y + half_z)
+	var back_left_top := Vector3(center.x - half_x, top_y, center.y + half_z)
+	var back_right_top := Vector3(center.x + half_x, top_y, center.y + half_z)
+	var back_right_bottom := Vector3(center.x + half_x, base_y, center.y + half_z)
+	var equipment_color := building_color.darkened(0.42)
+	var equipment_top_color := Color("#707a78")
+
+	_append_facade_quad(surface, front_left_bottom, front_left_top, front_right_top, front_right_bottom, equipment_color, Vector3.FORWARD, 1.0)
+	_append_facade_quad(surface, back_right_bottom, back_right_top, back_left_top, back_left_bottom, equipment_color, Vector3.BACK, 1.0)
+	_append_facade_quad(surface, front_right_bottom, front_right_top, back_right_top, back_right_bottom, equipment_color, Vector3.RIGHT, 1.0)
+	_append_facade_quad(surface, back_left_bottom, back_left_top, front_left_top, front_left_bottom, equipment_color, Vector3.LEFT, -1.0)
+	_add_colored_vertex(surface, front_left_top, equipment_top_color, Vector3.UP)
+	_add_colored_vertex(surface, back_left_top, equipment_top_color, Vector3.UP)
+	_add_colored_vertex(surface, back_right_top, equipment_top_color, Vector3.UP)
+	_add_colored_vertex(surface, front_left_top, equipment_top_color, Vector3.UP)
+	_add_colored_vertex(surface, back_right_top, equipment_top_color, Vector3.UP)
+	_add_colored_vertex(surface, front_right_top, equipment_top_color, Vector3.UP)
+	return true
 
 
 func _add_building_face(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, color: Color, normal: Vector3, collision_faces: PackedVector3Array) -> void:

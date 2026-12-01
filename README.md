@@ -50,6 +50,7 @@ Uji konektivitas rute OSM dari PowerShell:
 
 ```powershell
 Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/test_osm_navigation.gd
+Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/test_osm_buildings.gd
 ```
 
 ## Preview browser

@@ -537,7 +537,7 @@ func _apply_weather() -> void:
 			world_environment.ambient_light_color = Color("#9aa4a2")
 			world_environment.ambient_light_energy = 0.7
 			world_environment.fog_light_color = Color("#778286")
-			world_environment.fog_density = 0.009
+			world_environment.fog_density = 0.004
 			sun.light_color = Color("#f0bd86")
 			sun.light_energy = 1.15
 		2:
@@ -548,7 +548,7 @@ func _apply_weather() -> void:
 			world_environment.ambient_light_color = Color("#77858b")
 			world_environment.ambient_light_energy = 0.45
 			world_environment.fog_light_color = Color("#4c5a60")
-			world_environment.fog_density = 0.018
+			world_environment.fog_density = 0.012
 			sun.light_color = Color("#b0bdc0")
 			sun.light_energy = 0.7
 
