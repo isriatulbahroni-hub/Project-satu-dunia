@@ -20,6 +20,7 @@ var food_shop_position := Vector3.ZERO
 var food_shop_name := "Toko"
 var delivery_goal_position := Vector3.ZERO
 var minimap: OSMMinimap
+var minimap_expanded := false
 var delivery_route := PackedVector3Array()
 var mission_label: Label
 var mission_note: Label
@@ -27,6 +28,11 @@ var interaction_label: Label
 var toast_label: Label
 var money_label: Label
 var clock_label: Label
+var title_label: Label
+var location_label: Label
+var controls_hint_label: Label
+var osm_credit_label: Label
+var minimap_label: Label
 var pedestrians: Array[Dictionary] = []
 var traffic_vehicles: Array[Dictionary] = []
 var agent_rng := RandomNumberGenerator.new()
@@ -43,6 +49,16 @@ var weather_status := "HUJAN RINGAN · 28°C"
 var toast_until := 0
 var job_active := false
 var job_completed := false
+var touch_controls_enabled := false
+var mobile_run_pressed := false
+var touch_move_direction := Vector2.ZERO
+var joystick_touch_index := -1
+var joystick_base: Panel
+var joystick_knob: Panel
+var touch_run_button: Button
+var touch_action_button: Button
+var joystick_center := Vector2.ZERO
+var hud_viewport_size := Vector2.ZERO
 
 var materials: Dictionary = {}
 
@@ -108,6 +124,7 @@ func _create_environment() -> void:
 	sun.light_color = Color("#f0bd86")
 	sun.light_energy = 1.15
 	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 80.0 if OS.has_feature("web") else 100.0
 	add_child(sun)
 
 
@@ -169,7 +186,7 @@ func _build_player() -> void:
 
 func _build_rain() -> void:
 	rain = CPUParticles3D.new()
-	rain.amount = 350
+	rain.amount = 55 if OS.has_feature("web") else 350
 	rain.lifetime = 1.7
 	rain.emitting = true
 	rain.direction = Vector3(0.12, -1, 0.08)
@@ -180,7 +197,7 @@ func _build_rain() -> void:
 	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	rain.emission_box_extents = Vector3(17, 8, 23)
 	var drop := QuadMesh.new()
-	drop.size = Vector2(0.025, 0.22)
+	drop.size = Vector2(0.035, 0.3) if OS.has_feature("web") else Vector2(0.025, 0.22)
 	rain.mesh = drop
 	var drop_material := StandardMaterial3D.new()
 	drop_material.albedo_color = Color(0.75, 0.84, 0.88, 0.55)
@@ -194,21 +211,10 @@ func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	var title_panel := ColorRect.new()
-	title_panel.color = Color(0.035, 0.065, 0.07, 0.76)
-	title_panel.position = Vector2(28, 155)
-	title_panel.size = Vector2(360, 326)
-	title_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(title_panel)
-
-	_add_label(layer, "NUSANTARA  /  SIMULASI DUNIA HIDUP", Vector2(30, 22), Vector2(450, 28), 14, Color("#e8eee1"))
-	_add_label(layer, "SIMULASI AKTIF     JAKARTA / INDONESIA", Vector2(855, 22), Vector2(395, 28), 12, Color("#dce4d9"), HORIZONTAL_ALIGNMENT_RIGHT)
-	_add_label(layer, "01 — KOTA PERTAMA", Vector2(48, 174), Vector2(290, 22), 11, Color("#c4de94"))
-	_add_label(layer, "Jakarta,\nkota yang hidup.", Vector2(46, 201), Vector2(318, 105), 34, Color("#f3f5ef"))
-	_add_label(layer, "Satu kota. Banyak kehidupan yang berjalan bersamaan.\nJelajahi jalanan Jakarta dan mulai pekerjaan pertamamu.", Vector2(48, 316), Vector2(320, 52), 13, Color("#d2d8d0"))
-	_add_label(layer, "AKTIVITAS TERSEDIA", Vector2(48, 388), Vector2(280, 20), 11, Color("#95a296"))
-	mission_label = _add_label(layer, "•  Pekerjaan kurir", Vector2(48, 415), Vector2(310, 24), 14, Color("#eff1e9"))
-	mission_note = _add_label(layer, "Temui kurir, lalu antarkan pesanannya.", Vector2(64, 442), Vector2(290, 42), 12, Color("#b5c0b4"))
+	title_label = _add_label(layer, "NUSANTARA  /  SIMULASI DUNIA HIDUP", Vector2(30, 22), Vector2(450, 28), 14, Color("#e8eee1"))
+	location_label = _add_label(layer, "SIMULASI AKTIF     JAKARTA / INDONESIA", Vector2(855, 22), Vector2(395, 28), 12, Color("#dce4d9"), HORIZONTAL_ALIGNMENT_RIGHT)
+	mission_label = _add_label(layer, "•  Pekerjaan kurir", Vector2(30, 58), Vector2(310, 24), 14, Color("#eff1e9"))
+	mission_note = _add_label(layer, "Temui kurir, lalu antarkan pesanannya.", Vector2(46, 82), Vector2(320, 24), 12, Color("#b5c0b4"))
 
 	clock_label = _add_label(layer, "17:42", Vector2(1120, 64), Vector2(120, 26), 15, Color("#f1f3eb"), HORIZONTAL_ALIGNMENT_RIGHT)
 	money_label = _add_label(layer, "", Vector2(930, 93), Vector2(310, 64), 12, Color("#e4eadf"), HORIZONTAL_ALIGNMENT_RIGHT)
@@ -216,14 +222,28 @@ func _build_hud() -> void:
 	interaction_label.visible = false
 	toast_label = _add_label(layer, "", Vector2(370, 152), Vector2(540, 30), 15, Color("#e3efcf"), HORIZONTAL_ALIGNMENT_CENTER)
 	toast_label.visible = false
-	_add_label(layer, "WASD / ↑↓←→  JALAN   SHIFT  LARI   E  INTERAKSI   T  CUACA", Vector2(30, 676), Vector2(780, 24), 11, Color("#d5dbd2"))
-	_add_label(layer, "© OpenStreetMap contributors · ODbL", Vector2(905, 676), Vector2(345, 24), 9, Color("#aab5aa"), HORIZONTAL_ALIGNMENT_RIGHT)
-	_add_label(layer, "PETA / RUTE OSM", Vector2(1002, 448), Vector2(248, 20), 10, Color("#d5dbd2"))
+	controls_hint_label = _add_label(layer, "WASD / ↑↓←→  JALAN   SHIFT  LARI   E  INTERAKSI   T  CUACA", Vector2(30, 676), Vector2(780, 24), 11, Color("#d5dbd2"))
+	osm_credit_label = _add_label(layer, "© OpenStreetMap contributors · ODbL", Vector2(905, 676), Vector2(345, 24), 9, Color("#aab5aa"), HORIZONTAL_ALIGNMENT_RIGHT)
+	minimap_label = _add_label(layer, "PETA / RUTE OSM", Vector2(1002, 448), Vector2(248, 20), 10, Color("#d5dbd2"))
 	minimap = OSMMinimap.new()
-	minimap.position = Vector2(1002, 470)
-	minimap.size = Vector2(248, 188)
 	minimap.configure(city_map.map_bounds, city_map.roads, city_map.buildings, city_map.places)
+	minimap.activated.connect(_toggle_minimap)
 	layer.add_child(minimap)
+
+	var viewport_size := get_viewport().get_visible_rect().size
+	var window_size := DisplayServer.window_get_size()
+	touch_controls_enabled = DisplayServer.is_touchscreen_available() \
+		or OS.has_feature("mobile") \
+		or (OS.has_feature("web") and window_size.x < 800)
+	if touch_controls_enabled:
+		_build_mobile_controls(layer)
+	_layout_hud(viewport_size)
+
+
+func _toggle_minimap() -> void:
+	minimap_expanded = not minimap_expanded
+	minimap_label.text = "PETA · KETUK UNTUK TUTUP" if minimap_expanded else "PETA · KETUK UNTUK PERBESAR"
+	_layout_hud(get_viewport().get_visible_rect().size)
 
 
 func _add_label(parent: Node, text: String, position: Vector2, size: Vector2, font_size: int, color: Color, alignment := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
@@ -238,6 +258,213 @@ func _add_label(parent: Node, text: String, position: Vector2, size: Vector2, fo
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(label)
 	return label
+
+
+func _build_mobile_controls(layer: CanvasLayer) -> void:
+	joystick_base = Panel.new()
+	joystick_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	joystick_base.add_theme_stylebox_override("panel", _touch_style(Color(0.08, 0.1, 0.11, 0.38), Color(1.0, 1.0, 1.0, 0.3), 80))
+	layer.add_child(joystick_base)
+
+	joystick_knob = Panel.new()
+	joystick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	joystick_knob.add_theme_stylebox_override("panel", _touch_style(Color(0.86, 0.9, 0.82, 0.62), Color(1.0, 1.0, 1.0, 0.55), 40))
+	layer.add_child(joystick_knob)
+
+	touch_run_button = _create_mobile_button(layer, "LARI")
+	touch_run_button.toggle_mode = true
+	touch_run_button.toggled.connect(_set_mobile_run_pressed)
+
+	touch_action_button = _create_mobile_button(layer, "AKSI")
+	touch_action_button.pressed.connect(_interact)
+
+
+func _create_mobile_button(parent: CanvasLayer, text: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 16)
+	button.add_theme_color_override("font_color", Color("#f4f5ef"))
+	button.add_theme_color_override("font_pressed_color", Color("#ffffff"))
+	button.add_theme_stylebox_override("normal", _touch_style(Color(0.08, 0.1, 0.11, 0.54), Color(1.0, 1.0, 1.0, 0.48), 64))
+	button.add_theme_stylebox_override("hover", _touch_style(Color(0.15, 0.2, 0.19, 0.7), Color(1.0, 1.0, 1.0, 0.65), 64))
+	button.add_theme_stylebox_override("pressed", _touch_style(Color(0.42, 0.52, 0.38, 0.82), Color(1.0, 1.0, 1.0, 0.8), 64))
+	parent.add_child(button)
+	return button
+
+
+func _touch_style(background: Color, border: Color, radius: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = background
+	style.border_color = border
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = radius
+	style.corner_radius_top_right = radius
+	style.corner_radius_bottom_left = radius
+	style.corner_radius_bottom_right = radius
+	return style
+
+
+func _layout_hud(viewport_size: Vector2) -> void:
+	hud_viewport_size = viewport_size
+	var window_width := float(DisplayServer.window_get_size().x)
+	var compact := touch_controls_enabled or viewport_size.x < 800.0 or (OS.has_feature("web") and window_width < 800.0)
+	var ui_scale := 1.0
+	if compact and OS.has_feature("web"):
+		ui_scale = clampf(viewport_size.x / maxf(window_width, 1.0), 1.0, 4.0)
+
+	title_label.text = "NUSANTARA" if compact else "NUSANTARA  /  SIMULASI DUNIA HIDUP"
+	title_label.position = Vector2(24, 16) * ui_scale
+	title_label.size = Vector2(190 if compact else 450, 28) * ui_scale
+	location_label.visible = not compact
+	location_label.position = Vector2(viewport_size.x - 425, 16) * ui_scale
+	location_label.size = Vector2(395, 28) * ui_scale
+	mission_label.position = Vector2(24, 54 if compact else 58) * ui_scale
+	mission_label.size = Vector2(310, 24) * ui_scale
+	mission_note.visible = not compact
+	mission_note.position = Vector2(40, 82) * ui_scale
+	mission_note.size = Vector2(320, 24) * ui_scale
+
+	if compact:
+		clock_label.position = Vector2(viewport_size.x - 130 * ui_scale, 14 * ui_scale)
+		clock_label.size = Vector2(112, 24) * ui_scale
+		money_label.position = Vector2(viewport_size.x - 210 * ui_scale, 40 * ui_scale)
+		money_label.size = Vector2(192, 64) * ui_scale
+	else:
+		clock_label.position = Vector2(viewport_size.x - 160, 64) * ui_scale
+		clock_label.size = Vector2(120, 26) * ui_scale
+		money_label.position = Vector2(viewport_size.x - 350, 93) * ui_scale
+		money_label.size = Vector2(310, 64) * ui_scale
+
+	var minimap_size := Vector2(248, 188) * ui_scale
+	var minimap_position := Vector2(viewport_size.x - 278, viewport_size.y - 250) * ui_scale
+	if minimap_expanded:
+		var map_aspect := maxf(minimap.map_bounds.size.x, 0.01) / maxf(minimap.map_bounds.size.y, 0.01)
+		var max_map_width := viewport_size.x * 0.9
+		var max_map_height := viewport_size.y * 0.78
+		minimap_size = Vector2(max_map_width, max_map_width / map_aspect)
+		if minimap_size.y > max_map_height:
+			minimap_size = Vector2(max_map_height * map_aspect, max_map_height)
+		minimap_position = (viewport_size - minimap_size) * 0.5
+		minimap.z_index = 5
+		minimap_label.z_index = 6
+	elif compact:
+		minimap_size = Vector2(minf(190.0, viewport_size.x * 0.42), minf(145.0, viewport_size.x * 0.32)) * ui_scale
+		minimap_position = Vector2(viewport_size.x - minimap_size.x - 16 * ui_scale, 136 * ui_scale)
+		minimap.z_index = 0
+		minimap_label.z_index = 0
+	else:
+		minimap.z_index = 0
+		minimap_label.z_index = 0
+	minimap.position = minimap_position
+	minimap.size = minimap_size
+	minimap_label.position = Vector2(minimap_position.x, minimap_position.y - 22 * ui_scale)
+	minimap_label.size = Vector2(minimap_size.x, 20 * ui_scale)
+	controls_hint_label.visible = not touch_controls_enabled
+	controls_hint_label.position = Vector2(30, viewport_size.y - 44) * ui_scale
+	controls_hint_label.size = Vector2(780, 24) * ui_scale
+	osm_credit_label.visible = not touch_controls_enabled
+	osm_credit_label.position = Vector2(viewport_size.x - 375, viewport_size.y - 44) * ui_scale
+	osm_credit_label.size = Vector2(345, 24) * ui_scale
+	var interaction_width := minf(420.0 * ui_scale, viewport_size.x - 32.0 * ui_scale)
+	interaction_label.size = Vector2(interaction_width, 32 * ui_scale)
+	interaction_label.position = Vector2((viewport_size.x - interaction_width) * 0.5, viewport_size.y - (160 if compact else 100) * ui_scale)
+	toast_label.size = Vector2(540, 30) * ui_scale
+	toast_label.position = Vector2((viewport_size.x - toast_label.size.x) * 0.5, 152 * ui_scale)
+	_set_label_font_scale(title_label, 14, ui_scale)
+	_set_label_font_scale(location_label, 12, ui_scale)
+	_set_label_font_scale(mission_label, 14, ui_scale)
+	_set_label_font_scale(mission_note, 12, ui_scale)
+	_set_label_font_scale(clock_label, 15, ui_scale)
+	_set_label_font_scale(money_label, 12, ui_scale)
+	_set_label_font_scale(interaction_label, 14, ui_scale)
+	_set_label_font_scale(toast_label, 15, ui_scale)
+	_set_label_font_scale(controls_hint_label, 11, ui_scale)
+	_set_label_font_scale(osm_credit_label, 9, ui_scale)
+	_set_label_font_scale(minimap_label, 10, ui_scale)
+
+	if touch_controls_enabled:
+		_layout_mobile_controls(viewport_size, ui_scale)
+
+
+func _set_label_font_scale(label: Label, base_size: int, scale: float) -> void:
+	label.add_theme_font_size_override("font_size", maxi(1, roundi(float(base_size) * scale)))
+
+
+func _layout_mobile_controls(viewport_size: Vector2, ui_scale: float) -> void:
+	var scale := clampf(viewport_size.x / 900.0, 0.78, 1.0)
+	var joystick_size := 168.0 * scale * ui_scale
+	var action_size := 112.0 * scale * ui_scale
+	var run_size := 96.0 * scale * ui_scale
+	var margin := 20.0 * scale * ui_scale
+
+	joystick_base.size = Vector2.ONE * joystick_size
+	joystick_base.position = Vector2(margin, viewport_size.y - joystick_size - margin)
+	joystick_center = joystick_base.position + joystick_base.size * 0.5
+	joystick_knob.size = Vector2.ONE * joystick_size * 0.43
+	joystick_knob.position = joystick_center - joystick_knob.size * 0.5
+	joystick_base.add_theme_stylebox_override("panel", _touch_style(Color(0.08, 0.1, 0.11, 0.38), Color(1.0, 1.0, 1.0, 0.3), roundi(joystick_size * 0.5)))
+	joystick_knob.add_theme_stylebox_override("panel", _touch_style(Color(0.86, 0.9, 0.82, 0.62), Color(1.0, 1.0, 1.0, 0.55), roundi(joystick_knob.size.x * 0.5)))
+	touch_action_button.add_theme_font_size_override("font_size", roundi(16 * ui_scale))
+	touch_run_button.add_theme_font_size_override("font_size", roundi(16 * ui_scale))
+	touch_action_button.add_theme_stylebox_override("normal", _touch_style(Color(0.08, 0.1, 0.11, 0.54), Color(1.0, 1.0, 1.0, 0.48), roundi(action_size * 0.5)))
+	touch_action_button.add_theme_stylebox_override("hover", _touch_style(Color(0.15, 0.2, 0.19, 0.7), Color(1.0, 1.0, 1.0, 0.65), roundi(action_size * 0.5)))
+	touch_action_button.add_theme_stylebox_override("pressed", _touch_style(Color(0.42, 0.52, 0.38, 0.82), Color(1.0, 1.0, 1.0, 0.8), roundi(action_size * 0.5)))
+	touch_run_button.add_theme_stylebox_override("normal", _touch_style(Color(0.08, 0.1, 0.11, 0.54), Color(1.0, 1.0, 1.0, 0.48), roundi(run_size * 0.5)))
+	touch_run_button.add_theme_stylebox_override("hover", _touch_style(Color(0.15, 0.2, 0.19, 0.7), Color(1.0, 1.0, 1.0, 0.65), roundi(run_size * 0.5)))
+	touch_run_button.add_theme_stylebox_override("pressed", _touch_style(Color(0.42, 0.52, 0.38, 0.82), Color(1.0, 1.0, 1.0, 0.8), roundi(run_size * 0.5)))
+
+	_set_bottom_right_button(touch_action_button, action_size, margin, margin)
+	_set_bottom_right_button(touch_run_button, run_size, action_size + margin * 1.8, margin)
+
+
+func _set_bottom_right_button(button: Button, diameter: float, right_margin: float, bottom_margin: float) -> void:
+	button.anchor_left = 1.0
+	button.anchor_top = 1.0
+	button.anchor_right = 1.0
+	button.anchor_bottom = 1.0
+	button.offset_left = -right_margin - diameter
+	button.offset_top = -bottom_margin - diameter
+	button.offset_right = -right_margin
+	button.offset_bottom = -bottom_margin
+
+
+func _handle_mobile_touch(event: InputEvent) -> void:
+	if not touch_controls_enabled:
+		return
+
+	if event is InputEventScreenTouch:
+		if event.pressed and joystick_touch_index == -1:
+			var touch_zone := Rect2(joystick_base.position, joystick_base.size).grow(18.0)
+			if touch_zone.has_point(event.position):
+				joystick_touch_index = event.index
+				_update_joystick(event.position)
+				get_viewport().set_input_as_handled()
+		elif not event.pressed and event.index == joystick_touch_index:
+			joystick_touch_index = -1
+			touch_move_direction = Vector2.ZERO
+			joystick_knob.position = joystick_center - joystick_knob.size * 0.5
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag and event.index == joystick_touch_index:
+		_update_joystick(event.position)
+		get_viewport().set_input_as_handled()
+
+
+func _update_joystick(touch_position: Vector2) -> void:
+	var max_offset := (joystick_base.size.x - joystick_knob.size.x) * 0.5
+	var offset := (touch_position - joystick_center).limit_length(max_offset)
+	touch_move_direction = offset / max_offset
+	if touch_move_direction.length() < 0.12:
+		touch_move_direction = Vector2.ZERO
+	joystick_knob.position = joystick_center + offset - joystick_knob.size * 0.5
+
+
+func _set_mobile_run_pressed(pressed: bool) -> void:
+	mobile_run_pressed = pressed
+	touch_run_button.text = "LARI ON" if pressed else "LARI"
 
 
 func _make_box(parent: Node3D, box_size: Vector3, position: Vector3, material: Material, with_collision := false) -> MeshInstance3D:
@@ -400,41 +627,56 @@ func _advance_moving_agent(agent: Dictionary, delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	_handle_mobile_touch(event)
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 
 	if event.keycode == KEY_T:
-		weather_index = (weather_index + 1) % 3
-		_apply_weather()
-		_show_toast("Cuaca berubah · " + weather_status.split(" · ")[0])
-		_save_game()
+		_cycle_weather()
 	elif event.keycode == KEY_E:
-		if player.global_position.distance_to(food_shop_position) < 2.5:
-			_buy_food()
-		elif not job_active and not job_completed and player.global_position.distance_to(delivery_bike.global_position) < 3.4:
-			delivery_route = city_map.find_route(player.global_position, delivery_goal_position)
-			if delivery_route.size() < 2:
-				push_warning("Rute kurir tidak dapat dihitung dari jaringan jalan OSM.")
-				_show_toast("Rute jalan tidak tersedia.")
-				return
-			job_active = true
-			_update_mission_ui()
-			_show_toast("Pesanan diambil · tujuan ditandai")
-			_update_minimap()
-			_save_game()
+		_interact()
+
+
+func _cycle_weather() -> void:
+	weather_index = (weather_index + 1) % 3
+	_apply_weather()
+	_show_toast("Cuaca berubah · " + weather_status.split(" · ")[0])
+	_save_game()
+
+
+func _interact() -> void:
+	if player.global_position.distance_to(food_shop_position) < 2.5:
+		_buy_food()
+	elif not job_active and not job_completed and player.global_position.distance_to(delivery_bike.global_position) < 3.4:
+		delivery_route = city_map.find_route(player.global_position, delivery_goal_position)
+		if delivery_route.size() < 2:
+			push_warning("Rute kurir tidak dapat dihitung dari jaringan jalan OSM.")
+			_show_toast("Rute jalan tidak tersedia.")
+			return
+		job_active = true
+		_update_mission_ui()
+		_show_toast("Pesanan diambil · tujuan ditandai")
+		_update_minimap()
+		_save_game()
 
 
 func _physics_process(delta: float) -> void:
-	var direction := Vector3.ZERO
-	direction.x = float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
-	direction.z = float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
-	direction = direction.normalized()
+	elapsed += delta
+	_update_moving_agents(delta)
+	var direction_input := Vector2(
+		float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
+		float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
+	) + touch_move_direction
+	direction_input = direction_input.limit_length()
+	var direction := Vector3(direction_input.x, 0.0, direction_input.y)
 
-	var speed := 8.2 if Input.is_key_pressed(KEY_SHIFT) else 5.0
+	var running := Input.is_key_pressed(KEY_SHIFT) or mobile_run_pressed
+	var speed := 10.0 if running else 5.0
 	if hunger <= 0.0:
 		speed *= 0.65
-	player.velocity.x = move_toward(player.velocity.x, direction.x * speed, 24.0 * delta)
-	player.velocity.z = move_toward(player.velocity.z, direction.z * speed, 24.0 * delta)
+	var acceleration := 36.0 if running else 24.0
+	player.velocity.x = move_toward(player.velocity.x, direction.x * speed, acceleration * delta)
+	player.velocity.z = move_toward(player.velocity.z, direction.z * speed, acceleration * delta)
 	if not player.is_on_floor():
 		player.velocity.y -= 24.0 * delta
 	else:
@@ -461,8 +703,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	elapsed += delta
-	_update_moving_agents(delta)
+	var viewport_size := get_viewport().get_visible_rect().size
+	if viewport_size != hud_viewport_size:
+		_layout_hud(viewport_size)
+
 	weather_elapsed += delta
 	save_elapsed += delta
 	status_elapsed += delta
@@ -489,7 +733,7 @@ func _process(delta: float) -> void:
 		var updated_route := city_map.find_route(player.global_position, delivery_goal_position)
 		if updated_route.size() >= 2:
 			delivery_route = updated_route
-	if minimap_elapsed >= 0.5:
+	if minimap_elapsed >= 1.0:
 		minimap_elapsed = 0.0
 		_update_minimap()
 
@@ -502,13 +746,13 @@ func _process(delta: float) -> void:
 	var near_bike := player.global_position.distance_to(delivery_bike.global_position) < 3.4
 	if near_food_stall:
 		interaction_label.visible = true
-		interaction_label.text = "E   BELI MAKANAN DI " + food_shop_name.to_upper() + "  ·  " + _format_rupiah(FOOD_PRICE)
+		interaction_label.text = ("AKSI" if touch_controls_enabled else "E") + "   BELI MAKANAN DI " + food_shop_name.to_upper() + "  ·  " + _format_rupiah(FOOD_PRICE)
 	elif job_active:
 		interaction_label.visible = true
 		interaction_label.text = "RUTE OSM   ·   %d M   ·   LIHAT PETA" % roundi(_route_length(delivery_route))
 	elif not job_completed and near_bike:
 		interaction_label.visible = true
-		interaction_label.text = "E   AMBIL PESANAN KURIR"
+		interaction_label.text = ("AKSI" if touch_controls_enabled else "E") + "   AMBIL PESANAN KURIR"
 	else:
 		interaction_label.visible = false
 
@@ -531,7 +775,7 @@ func _apply_weather() -> void:
 			sun.light_energy = 1.35
 		1:
 			weather_status = "HUJAN RINGAN · 28°C"
-			rain.amount = 350
+			rain.amount = 55 if OS.has_feature("web") else 350
 			rain.emitting = true
 			world_environment.background_color = Color("#778286")
 			world_environment.ambient_light_color = Color("#9aa4a2")
@@ -542,7 +786,7 @@ func _apply_weather() -> void:
 			sun.light_energy = 1.15
 		2:
 			weather_status = "HUJAN LEBAT · 25°C"
-			rain.amount = 700
+			rain.amount = 95 if OS.has_feature("web") else 700
 			rain.emitting = true
 			world_environment.background_color = Color("#4c5a60")
 			world_environment.ambient_light_color = Color("#77858b")

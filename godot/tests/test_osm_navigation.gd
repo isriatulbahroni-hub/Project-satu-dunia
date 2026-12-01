@@ -1,8 +1,14 @@
 extends SceneTree
 
+var minimap_activation_count := 0
+
 
 func _initialize() -> void:
 	call_deferred("_run")
+
+
+func _count_minimap_activation() -> void:
+	minimap_activation_count += 1
 
 
 func _run() -> void:
@@ -97,9 +103,21 @@ func _run() -> void:
 	var pedestrian_positions := PackedVector3Array([city.player_spawn_position + Vector3(-3.0, 0.0, 0.0)])
 	minimap.update_state(city.player_spawn_position, city.delivery_goal_position, route, true, vehicle_positions, pedestrian_positions)
 	root.add_child(minimap)
+	minimap.activated.connect(_count_minimap_activation)
+	var click_event := InputEventMouseButton.new()
+	click_event.button_index = MOUSE_BUTTON_LEFT
+	click_event.pressed = true
+	minimap.call("_gui_input", click_event)
+	var touch_event := InputEventScreenTouch.new()
+	touch_event.pressed = true
+	minimap.call("_gui_input", touch_event)
 	await process_frame
 	if minimap.vehicle_positions.size() != 1 or minimap.pedestrian_positions.size() != 1:
 		push_error("The minimap did not retain moving agent positions.")
+		quit(1)
+		return
+	if minimap_activation_count != 2:
+		push_error("The minimap did not respond to both mouse and touchscreen taps.")
 		quit(1)
 		return
 

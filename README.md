@@ -18,12 +18,15 @@ Godot_v4.7.2-stable_win64_console.exe --headless --path godot --export-release W
 
 `vercel.json` mengarahkan Vercel untuk menyajikan hasil ekspor dari `godot/build/web`. Hubungkan repositori ini ke Vercel dan deploy ulang setelah ekspor dibuat. Untuk pembaruan berikutnya, ekspor ulang ke folder yang sama lalu commit hasil ekspor bersama perubahan game. Simpanan `user://` di browser bergantung pada izin penyimpanan situs/browser.
 
+Ekspor Web menampilkan bayangan dinamis dengan jarak bayangan yang dibatasi, mengurangi partikel hujan menjadi 55 (hujan ringan) dan 95 (hujan lebat), serta memakai detail jendela fasad lebih jarang tanpa pantulan tambahan. Interpolasi fisika diaktifkan agar gerakan pemain dan NPC lebih halus; geometri statis minimap tidak digambar ulang saat penanda bergerak. Ketuk/klik minimap untuk memperbesar; ketuk/klik lagi untuk menutupnya. Tombol LARI di layar sentuh bekerja sebagai tombol aktif/nonaktif, sedangkan Shift di keyboard tetap ditahan untuk berlari. Kanvas Web menyesuaikan ukuran browser; perangkat layar sentuh mendapat joystick virtual, tombol lari, dan tombol aksi. Splash screen dan ikon Godot untuk halaman Web dinonaktifkan. Runtime WebAssembly saat ini sekitar 39,5 MB sebelum kompresi, sedangkan data game sekitar 548 KB; mengurangi ukuran runtime lebih jauh memerlukan template ekspor Godot khusus.
+
 Kontrol:
 
 - `W`, `A`, `S`, `D` / tombol panah: berjalan
 - `Shift`: berlari
 - `E`: ambil pesanan di dekat motor atau beli makanan Rp8.000 di toko pilihan
 - `T`: ganti cuaca (cerah, hujan ringan, hujan lebat); cuaca berubah otomatis setiap menit
+- Layar sentuh: joystick kiri untuk berjalan, **LARI** untuk berlari, **AKSI** untuk berinteraksi
 - Ikuti garis rute di minimap menuju penanda untuk menyelesaikan pesanan dan menerima Rp25.000
 
 Minimap menampilkan jalan, bangunan, lokasi usaha, kendaraan, dan pejalan kaki dari OSM. Kotak jingga menandai kendaraan; titik krem menandai pejalan kaki. Rute kurir dihitung pada jaringan jalan dan diperbarui saat pemain bergerak.
@@ -51,6 +54,7 @@ Uji konektivitas rute OSM dari PowerShell:
 ```powershell
 Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/test_osm_navigation.gd
 Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/test_osm_buildings.gd
+Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/test_gameplay_features.gd
 ```
 
 ## Preview browser

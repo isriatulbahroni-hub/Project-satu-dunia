@@ -445,6 +445,8 @@ func _append_facade_details(surface: SurfaceTool, a: Vector2, b: Vector2, height
 	var glass_color := Color("#263f4c") if building_type in BUSINESS_BUILDING_TYPES else Color("#344b52")
 	var reflection_color := Color("#a5bdc0")
 	var window_count := 0
+	var web_optimized := OS.has_feature("web")
+	var detail_stride := 2 if web_optimized else 1
 
 	var base_a := Vector3(a.x, 0.28, a.y) + normal * 0.025
 	var base_b := Vector3(b.x, 0.28, b.y) + normal * 0.025
@@ -467,7 +469,7 @@ func _append_facade_details(surface: SurfaceTool, a: Vector2, b: Vector2, height
 			signed_area
 		)
 
-	for floor_index in range(floor_count):
+	for floor_index in range(0, floor_count, detail_stride):
 		var center_y := floor_height * (float(floor_index) + 0.5)
 		var floor_window_height := window_height
 		if floor_index == 0 and building_type in BUSINESS_BUILDING_TYPES:
@@ -476,7 +478,7 @@ func _append_facade_details(surface: SurfaceTool, a: Vector2, b: Vector2, height
 		if center_y + floor_window_height * 0.5 > height - 0.18:
 			continue
 
-		for bay_index in range(bay_count):
+		for bay_index in range(0, bay_count, detail_stride):
 			var center_along := bay_spacing * float(bay_index + 1)
 			var half_window := window_width * 0.5
 			var left_point := a + edge * ((center_along - half_window) / edge_length)
@@ -520,19 +522,20 @@ func _append_facade_details(surface: SurfaceTool, a: Vector2, b: Vector2, height
 				signed_area
 			)
 
-			var reflection_right := glass_left + edge.normalized() * minf(0.1, window_width * 0.12)
-			var reflection_bottom := glass_bottom + 0.08
-			var reflection_top := glass_top - 0.08
-			_append_facade_quad(
-				surface,
-				Vector3(glass_left.x, reflection_bottom, glass_left.y) + normal * 0.002,
-				Vector3(glass_left.x, reflection_top, glass_left.y) + normal * 0.002,
-				Vector3(reflection_right.x, reflection_top, reflection_right.y) + normal * 0.002,
-				Vector3(reflection_right.x, reflection_bottom, reflection_right.y) + normal * 0.002,
-				reflection_color,
-				normal,
-				signed_area
-			)
+			if not web_optimized:
+				var reflection_right := glass_left + edge.normalized() * minf(0.1, window_width * 0.12)
+				var reflection_bottom := glass_bottom + 0.08
+				var reflection_top := glass_top - 0.08
+				_append_facade_quad(
+					surface,
+					Vector3(glass_left.x, reflection_bottom, glass_left.y) + normal * 0.002,
+					Vector3(glass_left.x, reflection_top, glass_left.y) + normal * 0.002,
+					Vector3(reflection_right.x, reflection_top, reflection_right.y) + normal * 0.002,
+					Vector3(reflection_right.x, reflection_bottom, reflection_right.y) + normal * 0.002,
+					reflection_color,
+					normal,
+					signed_area
+				)
 			window_count += 1
 
 	return window_count
