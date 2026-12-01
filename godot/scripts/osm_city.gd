@@ -1,7 +1,15 @@
 class_name OSMCity
 extends Node3D
 
+signal map_data_ready
+
 const MAP_DATA_PATH := "res://data/central_jakarta_map.json"
+const MAP_CACHE_PATH := "user://central_jakarta_map_cache.json"
+const MAP_CACHE_MAX_AGE := 21600.0
+const MAP_REQUEST_TIMEOUT := 12.0
+const MAP_API_URL := "https://overpass.openstreetmap.fr/api/interpreter"
+const MAP_BOUNDS := Vector4(106.8175, -6.1925, 106.8285, -6.1815)
+const MAP_ORIGIN := Vector2(-6.1875, 106.823)
 const BUILDING_COLORS := [
 	Color("#b9aa91"),
 	Color("#9eaaa5"),
@@ -28,34 +36,41 @@ const BUSINESS_BUILDING_TYPES := [
 var roads: Array = []
 var buildings: Array = []
 var places: Array = []
+var place_world_positions: Array[Vector3] = []
 var map_bounds := Rect2()
 var player_spawn_position := Vector3.ZERO
-var delivery_bike_position := Vector3.ZERO
-var delivery_goal_position := Vector3.ZERO
-var food_shop_position := Vector3.ZERO
-var food_shop_name := "Toko"
 var road_graph := AStar3D.new()
-var traffic_graph := AStar3D.new()
 var road_node_ids: Dictionary = {}
-var traffic_node_ids: Dictionary = {}
 var road_point_ids: Array[int] = []
-var traffic_point_ids: Array[int] = []
 var facade_window_count := 0
 var rooftop_unit_count := 0
-
-const NON_VEHICLE_ROADS := [
-	"footway",
-	"path",
-	"pedestrian",
-	"steps",
-	"cycleway",
-	"corridor"
-]
-
+var map_data_source := "SNAPSHOT"
+var map_initialized := false
 
 func _ready() -> void:
-	if not _load_map_data():
+	var cache_info := _read_cached_map_data()
+	var cache_is_fresh := false
+	var has_usable_map := false
+	if not cache_info.is_empty():
+		var cached_data: Variant = cache_info.get("data", {})
+		if _set_map_data(cached_data):
+			has_usable_map = true
+			map_data_source = "CACHE"
+			var cached_at := float(cache_info.get("cached_at", 0.0))
+			var now := Time.get_unix_time_from_system()
+			cache_is_fresh = cached_at > 0.0 and cached_at <= now and now - cached_at < MAP_CACHE_MAX_AGE
+
+	if not has_usable_map and not _load_map_data():
+		map_initialized = true
+		map_data_ready.emit()
 		return
+
+	if not cache_is_fresh and DisplayServer.get_name() != "headless":
+		var live_data := await _fetch_live_map_data()
+		if not live_data.is_empty() and _set_map_data(live_data):
+			map_data_source = "LIVE"
+			_save_cached_map_data(live_data)
+
 	_build_ground()
 	_build_roads()
 	_build_buildings()
@@ -63,7 +78,8 @@ func _ready() -> void:
 	_build_navigation_graph()
 	_choose_game_positions()
 	_build_place_markers()
-	_build_delivery_marker()
+	map_initialized = true
+	map_data_ready.emit()
 
 
 func _load_map_data() -> bool:
@@ -77,17 +93,208 @@ func _load_map_data() -> bool:
 		return false
 
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	if typeof(parsed) != TYPE_DICTIONARY:
+	if not _set_map_data(parsed):
 		push_error("Format data peta OSM tidak valid.")
 		return false
-
-	roads = parsed.get("roads", [])
-	buildings = parsed.get("buildings", [])
-	places = parsed.get("places", [])
-	if roads.is_empty() or buildings.is_empty():
-		push_error("Data peta OSM tidak berisi jaringan jalan dan bangunan.")
-		return false
+	map_data_source = "SNAPSHOT"
 	return true
+
+
+func _set_map_data(data: Variant) -> bool:
+	if typeof(data) != TYPE_DICTIONARY:
+		return false
+
+	var loaded_roads: Variant = data.get("roads", [])
+	var loaded_buildings: Variant = data.get("buildings", [])
+	var loaded_places: Variant = data.get("places", [])
+	if typeof(loaded_roads) != TYPE_ARRAY or typeof(loaded_buildings) != TYPE_ARRAY or typeof(loaded_places) != TYPE_ARRAY:
+		return false
+	if loaded_roads.is_empty() or loaded_buildings.is_empty():
+		return false
+
+	roads = loaded_roads
+	buildings = loaded_buildings
+	places = loaded_places
+	return true
+
+
+func _read_cached_map_data() -> Dictionary:
+	if not FileAccess.file_exists(MAP_CACHE_PATH):
+		return {}
+	var file := FileAccess.open(MAP_CACHE_PATH, FileAccess.READ)
+	if file == null:
+		push_warning("Cache peta tidak dapat dibuka; memakai snapshot bawaan.")
+		return {}
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if typeof(parsed) != TYPE_DICTIONARY or typeof(parsed.get("data", null)) != TYPE_DICTIONARY:
+		push_warning("Cache peta rusak; memakai snapshot bawaan.")
+		return {}
+	return parsed
+
+
+func _save_cached_map_data(data: Dictionary) -> void:
+	var file := FileAccess.open(MAP_CACHE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("Cache peta tidak dapat disimpan: " + error_string(FileAccess.get_open_error()))
+		return
+	file.store_string(JSON.stringify({
+		"cached_at": Time.get_unix_time_from_system(),
+		"data": data
+	}))
+
+
+func _fetch_live_map_data() -> Dictionary:
+	var bounds := "(%f,%f,%f,%f)" % [MAP_BOUNDS.y, MAP_BOUNDS.x, MAP_BOUNDS.w, MAP_BOUNDS.z]
+	var query := "[out:json][timeout:15];(way[\"highway\"]%s;way[\"building\"]%s;node[\"shop\"~\"convenience|supermarket|kiosk\"]%s;way[\"shop\"~\"convenience|supermarket|kiosk\"]%s;node[\"brand\"~\"Indomaret|Alfamart\"]%s;way[\"brand\"~\"Indomaret|Alfamart\"]%s;node[\"amenity\"=\"fuel\"]%s;way[\"amenity\"=\"fuel\"]%s;);out tags geom;" % [
+		bounds, bounds, bounds, bounds, bounds, bounds, bounds, bounds
+	]
+	var request := HTTPRequest.new()
+	request.timeout = MAP_REQUEST_TIMEOUT
+	add_child(request)
+	var error := request.request(
+		MAP_API_URL,
+		PackedStringArray(["Content-Type: application/x-www-form-urlencoded"]),
+		HTTPClient.METHOD_POST,
+		"data=" + query.uri_encode()
+	)
+	if error != OK:
+		request.queue_free()
+		push_warning("Permintaan peta live gagal dimulai: " + error_string(error))
+		return {}
+
+	var response: Array = await request.request_completed
+	request.queue_free()
+	if int(response[0]) != HTTPRequest.RESULT_SUCCESS or int(response[1]) != 200:
+		push_warning("Peta live tidak tersedia (HTTP %d); memakai cache atau snapshot." % int(response[1]))
+		return {}
+
+	var parsed: Variant = JSON.parse_string((response[3] as PackedByteArray).get_string_from_utf8())
+	var normalized := _normalize_overpass_data(parsed)
+	if normalized.is_empty():
+		push_warning("Data peta live tidak valid; memakai cache atau snapshot.")
+	return normalized
+
+
+func _normalize_overpass_data(data: Variant) -> Dictionary:
+	if typeof(data) != TYPE_DICTIONARY or typeof(data.get("elements", null)) != TYPE_ARRAY:
+		return {}
+
+	var roads_data: Array = []
+	var buildings_data: Array = []
+	var places_data: Array = []
+	var elements: Array = data["elements"]
+	for element in elements:
+		if typeof(element) != TYPE_DICTIONARY:
+			continue
+		var tags: Variant = element.get("tags", {})
+		if typeof(tags) != TYPE_DICTIONARY:
+			continue
+		var element_type: String = element.get("type", "")
+		var points: Array = []
+		if element_type == "node":
+			if element.has("lat") and element.has("lon"):
+				points.append(_osm_local_point(float(element["lat"]), float(element["lon"])))
+		else:
+			var geometry: Variant = element.get("geometry", [])
+			if typeof(geometry) == TYPE_ARRAY:
+				for coordinate in geometry:
+					if typeof(coordinate) == TYPE_DICTIONARY and coordinate.has("lat") and coordinate.has("lon"):
+						points.append(_osm_local_point(float(coordinate["lat"]), float(coordinate["lon"])))
+
+		var osm_id := element_type + "/" + str(element.get("id", ""))
+		if tags.has("highway") and points.size() >= 2:
+			roads_data.append({
+				"id": osm_id,
+				"type": str(tags["highway"]),
+				"access": str(tags.get("access", "")),
+				"foot": str(tags.get("foot", "")),
+				"vehicle": str(tags.get("vehicle", "")),
+				"motor_vehicle": str(tags.get("motor_vehicle", "")),
+				"oneway": str(tags.get("oneway", "")),
+				"name": str(tags.get("name", "")),
+				"points": points.duplicate()
+			})
+
+		if tags.has("building") and str(tags["building"]) != "no" and points.size() >= 3:
+			if points[0] == points[points.size() - 1]:
+				points.remove_at(points.size() - 1)
+			if points.size() >= 3:
+				buildings_data.append({
+					"id": osm_id,
+					"type": str(tags["building"]),
+					"height": _osm_building_height(tags),
+					"points": points.duplicate()
+				})
+
+		var place_point := _osm_polygon_center(points)
+		var place := _osm_place_record(tags, place_point, osm_id)
+		if not place.is_empty():
+			places_data.append(place)
+
+	if roads_data.is_empty() or buildings_data.is_empty():
+		return {}
+	return {
+		"source": "OpenStreetMap",
+		"license": "Open Database License (ODbL) 1.0",
+		"attribution": "© OpenStreetMap contributors",
+		"origin": [MAP_ORIGIN.x, MAP_ORIGIN.y],
+		"bounds": [MAP_BOUNDS.x, MAP_BOUNDS.y, MAP_BOUNDS.z, MAP_BOUNDS.w],
+		"roads": roads_data,
+		"buildings": buildings_data,
+		"places": places_data
+	}
+
+
+func _osm_local_point(latitude: float, longitude: float) -> Array:
+	var x := (longitude - MAP_ORIGIN.y) * 111320.0 * cos(deg_to_rad(MAP_ORIGIN.x))
+	var z := -(latitude - MAP_ORIGIN.x) * 111132.0
+	return [snappedf(x, 0.01), snappedf(z, 0.01)]
+
+
+func _osm_building_height(tags: Dictionary) -> float:
+	var raw_height := str(tags.get("height", "")).strip_edges().split(" ")[0]
+	var height := raw_height.to_float()
+	if height > 0.0:
+		return clampf(height, 3.0, 120.0)
+	var levels := str(tags.get("building:levels", "")).strip_edges().to_float()
+	if levels > 0.0:
+		return clampf(levels * 3.0, 3.0, 120.0)
+	if str(tags.get("building", "")) in ["commercial", "office", "retail", "hotel"]:
+		return 12.0
+	return 7.5
+
+
+func _osm_polygon_center(points: Array) -> Array:
+	if points.is_empty():
+		return [0.0, 0.0]
+	var count := points.size()
+	if count > 1 and points[0] == points[count - 1]:
+		count -= 1
+	var center := Vector2.ZERO
+	for index in range(count):
+		center += Vector2(float(points[index][0]), float(points[index][1]))
+	center /= float(count)
+	return [snappedf(center.x, 0.01), snappedf(center.y, 0.01)]
+
+
+func _osm_place_record(tags: Dictionary, position: Array, osm_id: String) -> Dictionary:
+	var shop := str(tags.get("shop", ""))
+	var brand := str(tags.get("brand", ""))
+	var kind := ""
+	if str(tags.get("amenity", "")) == "fuel":
+		kind = "fuel"
+	elif shop in ["convenience", "supermarket", "kiosk"] or brand.to_lower() in ["indomaret", "alfamart"]:
+		kind = "shop"
+	if kind.is_empty():
+		return {}
+	var name := str(tags.get("name", brand if not brand.is_empty() else shop.capitalize()))
+	return {
+		"id": osm_id,
+		"kind": kind,
+		"name": name,
+		"brand": brand,
+		"position": position
+	}
 
 
 func _build_ground() -> void:
@@ -134,22 +341,12 @@ func _build_navigation_graph() -> void:
 		var kind: String = road.get("type", "residential")
 		if _can_walk_road(road, kind):
 			_add_road_to_graph(road_graph, road_node_ids, road_point_ids, road)
-		if _can_drive_road(road, kind):
-			_add_road_to_graph(traffic_graph, traffic_node_ids, traffic_point_ids, road)
 
 
 func _can_walk_road(road: Dictionary, kind: String) -> bool:
 	return kind not in ["motorway", "motorway_link", "trunk", "trunk_link"] \
 		and road.get("access", "") not in ["no", "private"] \
 		and road.get("foot", "") != "no"
-
-
-func _can_drive_road(road: Dictionary, kind: String) -> bool:
-	return kind not in NON_VEHICLE_ROADS \
-		and kind not in ["construction", "proposed"] \
-		and road.get("access", "") not in ["no", "private"] \
-		and road.get("vehicle", "") not in ["no", "private"] \
-		and road.get("motor_vehicle", "") not in ["no", "private"]
 
 
 func _add_road_to_graph(graph: AStar3D, node_ids: Dictionary, point_ids: Array[int], road: Dictionary) -> void:
@@ -199,52 +396,6 @@ func _find_graph_route(graph: AStar3D, start: Vector3, destination: Vector3) -> 
 		route.append(point)
 	route.append(Vector3(destination.x, 0.08, destination.z))
 	return route
-
-
-func random_loop_route(is_vehicle: bool, rng: RandomNumberGenerator, min_distance: float, max_distance: float, center: Vector3 = Vector3.ZERO, radius: float = INF) -> PackedVector3Array:
-	var graph := traffic_graph if is_vehicle else road_graph
-	var point_ids := traffic_point_ids if is_vehicle else road_point_ids
-	if graph.get_point_count() < 2:
-		return PackedVector3Array()
-
-	var nearby_point_ids: Array[int] = []
-	for point_id in point_ids:
-		if graph.get_point_position(point_id).distance_to(center) <= radius:
-			nearby_point_ids.append(point_id)
-	if nearby_point_ids.is_empty():
-		return PackedVector3Array()
-
-	for attempt in range(64):
-		var start_id: int = nearby_point_ids[rng.randi_range(0, nearby_point_ids.size() - 1)]
-		var end_id: int = point_ids[rng.randi_range(0, point_ids.size() - 1)]
-		if start_id == end_id:
-			continue
-		var direct_distance := graph.get_point_position(start_id).distance_to(graph.get_point_position(end_id))
-		if direct_distance > max_distance * 0.55 or direct_distance < min_distance * 0.1:
-			continue
-
-		var outbound := graph.get_point_path(start_id, end_id)
-		var return_path := PackedVector3Array()
-		for index in range(outbound.size() - 1, -1, -1):
-			return_path.append(outbound[index])
-		if outbound.size() < 2 or return_path.size() < 2:
-			continue
-
-		var route := PackedVector3Array()
-		var distance := 0.0
-		for point in outbound:
-			var raised_point := Vector3(point.x, 0.08, point.z)
-			if not route.is_empty():
-				distance += route[route.size() - 1].distance_to(raised_point)
-			route.append(raised_point)
-		for index in range(1, return_path.size()):
-			var return_point := Vector3(return_path[index].x, 0.08, return_path[index].z)
-			distance += route[route.size() - 1].distance_to(return_point)
-			route.append(return_point)
-
-		if distance >= min_distance and distance <= max_distance:
-			return route
-	return PackedVector3Array()
 
 
 func _calculate_map_bounds() -> void:
@@ -630,28 +781,27 @@ func _polygon_signed_area(polygon: PackedVector2Array) -> float:
 
 func _choose_game_positions() -> void:
 	player_spawn_position = _nearest_road_access(Vector3.ZERO)
-	var selected_shop: Dictionary = {}
-	var best_score := INF
+	place_world_positions.clear()
 	for place in places:
-		if place.get("kind") != "shop":
-			continue
-		var position := _place_position(place)
-		var brand: String = place.get("brand", "")
-		var score := position.length_squared()
-		if brand in ["Indomaret", "Alfamart"]:
-			score -= 10000.0
-		if score < best_score:
-			best_score = score
-			selected_shop = place
+		place_world_positions.append(_nearest_road_access(_place_position(place)))
 
-	if not selected_shop.is_empty():
-		food_shop_position = _nearest_road_access(_place_position(selected_shop))
-		food_shop_name = selected_shop.get("name", "Toko")
-	else:
-		food_shop_position = player_spawn_position
 
-	delivery_bike_position = _nearest_road_access(player_spawn_position + Vector3(14.0, 0.0, 8.0))
-	delivery_goal_position = _nearest_road_access(player_spawn_position + Vector3(-120.0, 0.0, -150.0))
+func find_nearest_place(position: Vector3, max_distance: float) -> Dictionary:
+	var nearest: Dictionary = {}
+	var nearest_distance := max_distance
+	for index in range(mini(places.size(), place_world_positions.size())):
+		var distance := position.distance_to(place_world_positions[index])
+		if distance <= nearest_distance:
+			nearest = places[index]
+			nearest_distance = distance
+	return nearest
+
+
+func get_place_world_position(place: Dictionary) -> Vector3:
+	var place_index := places.find(place)
+	if place_index >= 0 and place_index < place_world_positions.size():
+		return place_world_positions[place_index]
+	return _nearest_road_access(_place_position(place))
 
 
 func _nearest_road_access(target: Vector3) -> Vector3:
@@ -688,8 +838,9 @@ func _nearest_road_access(target: Vector3) -> Vector3:
 
 
 func _build_place_markers() -> void:
-	for place in places:
-		var position := _nearest_road_access(_place_position(place))
+	for index in range(mini(places.size(), place_world_positions.size())):
+		var place: Dictionary = places[index]
+		var position := place_world_positions[index]
 		var marker := MeshInstance3D.new()
 		var marker_mesh := CylinderMesh.new()
 		marker_mesh.top_radius = 0.28
@@ -708,27 +859,6 @@ func _build_place_markers() -> void:
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.position = position + Vector3(0.0, 2.1, 0.0)
 		add_child(label)
-
-
-func _build_delivery_marker() -> void:
-	var marker := MeshInstance3D.new()
-	var marker_mesh := CylinderMesh.new()
-	marker_mesh.top_radius = 0.45
-	marker_mesh.bottom_radius = 0.45
-	marker_mesh.height = 2.6
-	marker.mesh = marker_mesh
-	marker.material_override = _make_material(Color("#c4de94"))
-	marker.position = delivery_goal_position + Vector3(0.0, 1.3, 0.0)
-	add_child(marker)
-
-	var label := Label3D.new()
-	label.text = "TUJUAN KURIR"
-	label.font_size = 22
-	label.outline_size = 5
-	label.modulate = Color("#e8eee1")
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = delivery_goal_position + Vector3(0.0, 3.2, 0.0)
-	add_child(label)
 
 
 func _place_position(place: Dictionary) -> Vector3:

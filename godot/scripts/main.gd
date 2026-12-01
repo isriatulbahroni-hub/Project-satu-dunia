@@ -1,12 +1,12 @@
 extends Node3D
 
-const STARTING_MONEY := 125000
-const DELIVERY_PAY := 25000
-const FOOD_PRICE := 8000
-const FOOD_HUNGER_RESTORE := 45.0
-const HUNGER_DECAY_PER_SECOND := 0.08
 const SAVE_PATH := "user://nusantara_save.cfg"
 const MAP_VERSION := 1
+const WEATHER_CACHE_PATH := "user://jakarta_weather_cache.json"
+const WEATHER_API_URL := "https://api.open-meteo.com/v1/forecast?latitude=-6.186&longitude=106.823&current=temperature_2m,precipitation,weather_code&timezone=Asia%2FJakarta"
+const WEATHER_REFRESH_SECONDS := 900.0
+const WEATHER_REQUEST_TIMEOUT := 8.0
+const JAKARTA_UTC_OFFSET_SECONDS := 7 * 60 * 60
 
 var player: CharacterBody3D
 var player_legs: Array[MeshInstance3D] = []
@@ -15,40 +15,29 @@ var rain: CPUParticles3D
 var world_environment: Environment
 var sun: DirectionalLight3D
 var city_map: OSMCity
-var delivery_bike: Node3D
-var food_shop_position := Vector3.ZERO
-var food_shop_name := "Toko"
-var delivery_goal_position := Vector3.ZERO
 var minimap: OSMMinimap
 var minimap_expanded := false
-var delivery_route := PackedVector3Array()
-var mission_label: Label
-var mission_note: Label
 var interaction_label: Label
 var toast_label: Label
-var money_label: Label
+var status_label: Label
 var clock_label: Label
 var title_label: Label
 var location_label: Label
 var controls_hint_label: Label
 var osm_credit_label: Label
 var minimap_label: Label
-var pedestrians: Array[Dictionary] = []
-var traffic_vehicles: Array[Dictionary] = []
-var agent_rng := RandomNumberGenerator.new()
-var money := STARTING_MONEY
-var hunger := 72.0
-var elapsed := 0.0
+var animation_elapsed := 0.0
+var clock_elapsed := 0.0
 var weather_elapsed := 0.0
-var save_elapsed := 0.0
-var status_elapsed := 0.0
-var route_elapsed := 0.0
 var minimap_elapsed := 0.0
-var weather_index := 1
-var weather_status := "HUJAN RINGAN · 28°C"
+var interaction_elapsed := 0.0
+var weather_index := 0
+var weather_status := "CUACA TIDAK TERSEDIA"
+var weather_condition := ""
+var weather_temperature := 0.0
+var weather_source := "OFFLINE"
+var weather_request_in_progress := false
 var toast_until := 0
-var job_active := false
-var job_completed := false
 var touch_controls_enabled := false
 var mobile_run_pressed := false
 var touch_move_direction := Vector2.ZERO
@@ -64,24 +53,38 @@ var materials: Dictionary = {}
 
 
 func _ready() -> void:
+	set_process(false)
+	set_physics_process(false)
+	set_process_input(false)
 	_create_materials()
 	_create_environment()
 	city_map = OSMCity.new()
 	add_child(city_map)
-	food_shop_position = city_map.food_shop_position
-	food_shop_name = city_map.food_shop_name
-	delivery_goal_position = city_map.delivery_goal_position
-	_build_delivery_bike()
+	var map_loading_layer: CanvasLayer
+	if not city_map.map_initialized:
+		map_loading_layer = CanvasLayer.new()
+		add_child(map_loading_layer)
+		var loading_label := Label.new()
+		loading_label.text = "MEMUAT PETA…"
+		loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		loading_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		loading_label.add_theme_font_size_override("font_size", 20)
+		map_loading_layer.add_child(loading_label)
+		await city_map.map_data_ready
+		map_loading_layer.queue_free()
+
 	_build_player()
 	_load_game()
-	_spawn_world_agents()
-	if job_active:
-		delivery_route = city_map.find_route(player.global_position, delivery_goal_position)
 	_build_rain()
 	_build_hud()
+	_load_weather_cache()
 	_apply_weather()
-	_update_mission_ui()
 	_update_minimap()
+	_update_clock_label()
+	set_process(true)
+	set_physics_process(true)
+	set_process_input(true)
+	_refresh_live_weather()
 
 
 func _create_materials() -> void:
@@ -90,8 +93,7 @@ func _create_materials() -> void:
 		"white": _material(Color("#d8d1bd"), 0.84),
 		"player_shirt": _material(Color("#647768"), 0.86),
 		"player_pants": _material(Color("#363d3d"), 0.9),
-		"skin": _material(Color("#99725c"), 0.9),
-		"bike": _material(Color("#9e4735"), 0.44, 0.05)
+		"skin": _material(Color("#99725c"), 0.9)
 	}
 
 
@@ -126,23 +128,6 @@ func _create_environment() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 80.0 if OS.has_feature("web") else 100.0
 	add_child(sun)
-
-
-func _build_delivery_bike() -> void:
-	delivery_bike = Node3D.new()
-	delivery_bike.position = city_map.delivery_bike_position
-	add_child(delivery_bike)
-	var wheel := SphereMesh.new()
-	wheel.radius = 0.29
-	wheel.height = 0.58
-	wheel.radial_segments = 10
-	wheel.rings = 5
-	_add_mesh(delivery_bike, wheel, materials["dark"], Vector3(0, 0.32, -0.72))
-	_add_mesh(delivery_bike, wheel, materials["dark"], Vector3(0, 0.32, 0.62))
-	_make_box(delivery_bike, Vector3(0.3, 0.38, 0.82), Vector3(0, 0.73, -0.06), materials["bike"])
-	_make_box(delivery_bike, Vector3(0.48, 0.16, 0.42), Vector3(0, 1.0, -0.22), materials["dark"])
-	_add_sphere(delivery_bike, 0.2, materials["skin"], Vector3(0, 1.58, -0.13))
-	_add_sphere(delivery_bike, 0.22, materials["white"], Vector3(0, 1.83, -0.16))
 
 
 func _build_player() -> void:
@@ -188,7 +173,7 @@ func _build_rain() -> void:
 	rain = CPUParticles3D.new()
 	rain.amount = 55 if OS.has_feature("web") else 350
 	rain.lifetime = 1.7
-	rain.emitting = true
+	rain.emitting = false
 	rain.direction = Vector3(0.12, -1, 0.08)
 	rain.spread = 5
 	rain.gravity = Vector3(0, -9.8, 0)
@@ -211,20 +196,18 @@ func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	title_label = _add_label(layer, "NUSANTARA  /  SIMULASI DUNIA HIDUP", Vector2(30, 22), Vector2(450, 28), 14, Color("#e8eee1"))
-	location_label = _add_label(layer, "SIMULASI AKTIF     JAKARTA / INDONESIA", Vector2(855, 22), Vector2(395, 28), 12, Color("#dce4d9"), HORIZONTAL_ALIGNMENT_RIGHT)
-	mission_label = _add_label(layer, "•  Pekerjaan kurir", Vector2(30, 58), Vector2(310, 24), 14, Color("#eff1e9"))
-	mission_note = _add_label(layer, "Temui kurir, lalu antarkan pesanannya.", Vector2(46, 82), Vector2(320, 24), 12, Color("#b5c0b4"))
+	title_label = _add_label(layer, "NUSANTARA  /  DATA LANGSUNG", Vector2(30, 22), Vector2(450, 28), 14, Color("#e8eee1"))
+	location_label = _add_label(layer, "JAKARTA / INDONESIA", Vector2(855, 22), Vector2(395, 28), 12, Color("#dce4d9"), HORIZONTAL_ALIGNMENT_RIGHT)
 
-	clock_label = _add_label(layer, "17:42", Vector2(1120, 64), Vector2(120, 26), 15, Color("#f1f3eb"), HORIZONTAL_ALIGNMENT_RIGHT)
-	money_label = _add_label(layer, "", Vector2(930, 93), Vector2(310, 64), 12, Color("#e4eadf"), HORIZONTAL_ALIGNMENT_RIGHT)
-	interaction_label = _add_label(layer, "E   AMBIL PESANAN KURIR", Vector2(430, 620), Vector2(420, 32), 14, Color("#f3f5ef"), HORIZONTAL_ALIGNMENT_CENTER)
+	clock_label = _add_label(layer, "--:-- WIB", Vector2(1120, 64), Vector2(120, 26), 15, Color("#f1f3eb"), HORIZONTAL_ALIGNMENT_RIGHT)
+	status_label = _add_label(layer, "CUACA TIDAK TERSEDIA · OFFLINE", Vector2(930, 93), Vector2(310, 24), 11, Color("#e4eadf"), HORIZONTAL_ALIGNMENT_RIGHT)
+	interaction_label = _add_label(layer, "E   LIHAT INFO TEMPAT OSM", Vector2(430, 620), Vector2(420, 32), 14, Color("#f3f5ef"), HORIZONTAL_ALIGNMENT_CENTER)
 	interaction_label.visible = false
 	toast_label = _add_label(layer, "", Vector2(370, 152), Vector2(540, 30), 15, Color("#e3efcf"), HORIZONTAL_ALIGNMENT_CENTER)
 	toast_label.visible = false
-	controls_hint_label = _add_label(layer, "WASD / ↑↓←→  JALAN   SHIFT  LARI   E  INTERAKSI   T  CUACA", Vector2(30, 676), Vector2(780, 24), 11, Color("#d5dbd2"))
-	osm_credit_label = _add_label(layer, "© OpenStreetMap contributors · ODbL", Vector2(905, 676), Vector2(345, 24), 9, Color("#aab5aa"), HORIZONTAL_ALIGNMENT_RIGHT)
-	minimap_label = _add_label(layer, "PETA / RUTE OSM", Vector2(1002, 448), Vector2(248, 20), 10, Color("#d5dbd2"))
+	controls_hint_label = _add_label(layer, "WASD / ↑↓←→  JALAN   SHIFT  LARI   E  INFO TEMPAT   T  CUACA", Vector2(30, 676), Vector2(780, 24), 11, Color("#d5dbd2"))
+	osm_credit_label = _add_label(layer, "PETA %s · © OpenStreetMap contributors · Open-Meteo" % city_map.map_data_source, Vector2(905, 676), Vector2(345, 24), 10, Color("#303839"), HORIZONTAL_ALIGNMENT_RIGHT)
+	minimap_label = _add_label(layer, "PETA %s · KETUK PERBESAR" % city_map.map_data_source, Vector2(1002, 448), Vector2(248, 20), 10, Color("#d5dbd2"))
 	minimap = OSMMinimap.new()
 	minimap.configure(city_map.map_bounds, city_map.roads, city_map.buildings, city_map.places)
 	minimap.activated.connect(_toggle_minimap)
@@ -242,7 +225,7 @@ func _build_hud() -> void:
 
 func _toggle_minimap() -> void:
 	minimap_expanded = not minimap_expanded
-	minimap_label.text = "PETA · KETUK UNTUK TUTUP" if minimap_expanded else "PETA · KETUK UNTUK PERBESAR"
+	minimap_label.text = "PETA %s · KETUK TUTUP" % city_map.map_data_source if minimap_expanded else "PETA %s · KETUK PERBESAR" % city_map.map_data_source
 	_layout_hud(get_viewport().get_visible_rect().size)
 
 
@@ -275,7 +258,7 @@ func _build_mobile_controls(layer: CanvasLayer) -> void:
 	touch_run_button.toggle_mode = true
 	touch_run_button.toggled.connect(_set_mobile_run_pressed)
 
-	touch_action_button = _create_mobile_button(layer, "AKSI")
+	touch_action_button = _create_mobile_button(layer, "INFO")
 	touch_action_button.pressed.connect(_interact)
 
 
@@ -316,28 +299,23 @@ func _layout_hud(viewport_size: Vector2) -> void:
 	if compact and OS.has_feature("web"):
 		ui_scale = clampf(viewport_size.x / maxf(window_width, 1.0), 1.0, 4.0)
 
-	title_label.text = "NUSANTARA" if compact else "NUSANTARA  /  SIMULASI DUNIA HIDUP"
+	title_label.text = "NUSANTARA" if compact else "NUSANTARA  /  DATA LANGSUNG"
 	title_label.position = Vector2(24, 16) * ui_scale
 	title_label.size = Vector2(190 if compact else 450, 28) * ui_scale
 	location_label.visible = not compact
 	location_label.position = Vector2(viewport_size.x - 425, 16) * ui_scale
 	location_label.size = Vector2(395, 28) * ui_scale
-	mission_label.position = Vector2(24, 54 if compact else 58) * ui_scale
-	mission_label.size = Vector2(310, 24) * ui_scale
-	mission_note.visible = not compact
-	mission_note.position = Vector2(40, 82) * ui_scale
-	mission_note.size = Vector2(320, 24) * ui_scale
 
 	if compact:
 		clock_label.position = Vector2(viewport_size.x - 130 * ui_scale, 14 * ui_scale)
 		clock_label.size = Vector2(112, 24) * ui_scale
-		money_label.position = Vector2(viewport_size.x - 210 * ui_scale, 40 * ui_scale)
-		money_label.size = Vector2(192, 64) * ui_scale
+		status_label.position = Vector2(viewport_size.x - 252 * ui_scale, 42 * ui_scale)
+		status_label.size = Vector2(236, 24) * ui_scale
 	else:
 		clock_label.position = Vector2(viewport_size.x - 160, 64) * ui_scale
 		clock_label.size = Vector2(120, 26) * ui_scale
-		money_label.position = Vector2(viewport_size.x - 350, 93) * ui_scale
-		money_label.size = Vector2(310, 64) * ui_scale
+		status_label.position = Vector2(viewport_size.x - 350, 93) * ui_scale
+		status_label.size = Vector2(310, 24) * ui_scale
 
 	var minimap_size := Vector2(248, 188) * ui_scale
 	var minimap_position := Vector2(viewport_size.x - 278, viewport_size.y - 250) * ui_scale
@@ -366,9 +344,15 @@ func _layout_hud(viewport_size: Vector2) -> void:
 	controls_hint_label.visible = not touch_controls_enabled
 	controls_hint_label.position = Vector2(30, viewport_size.y - 44) * ui_scale
 	controls_hint_label.size = Vector2(780, 24) * ui_scale
-	osm_credit_label.visible = not touch_controls_enabled
-	osm_credit_label.position = Vector2(viewport_size.x - 375, viewport_size.y - 44) * ui_scale
-	osm_credit_label.size = Vector2(345, 24) * ui_scale
+	osm_credit_label.visible = true
+	if compact:
+		osm_credit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		osm_credit_label.position = Vector2(24, 80) * ui_scale
+		osm_credit_label.size = Vector2(maxf(0.0, viewport_size.x - 48.0), 20) * ui_scale
+	else:
+		osm_credit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		osm_credit_label.position = Vector2(viewport_size.x - 375, viewport_size.y - 44) * ui_scale
+		osm_credit_label.size = Vector2(345, 24) * ui_scale
 	var interaction_width := minf(420.0 * ui_scale, viewport_size.x - 32.0 * ui_scale)
 	interaction_label.size = Vector2(interaction_width, 32 * ui_scale)
 	interaction_label.position = Vector2((viewport_size.x - interaction_width) * 0.5, viewport_size.y - (160 if compact else 100) * ui_scale)
@@ -376,10 +360,8 @@ func _layout_hud(viewport_size: Vector2) -> void:
 	toast_label.position = Vector2((viewport_size.x - toast_label.size.x) * 0.5, 152 * ui_scale)
 	_set_label_font_scale(title_label, 14, ui_scale)
 	_set_label_font_scale(location_label, 12, ui_scale)
-	_set_label_font_scale(mission_label, 14, ui_scale)
-	_set_label_font_scale(mission_note, 12, ui_scale)
 	_set_label_font_scale(clock_label, 15, ui_scale)
-	_set_label_font_scale(money_label, 12, ui_scale)
+	_set_label_font_scale(status_label, 11, ui_scale)
 	_set_label_font_scale(interaction_label, 14, ui_scale)
 	_set_label_font_scale(toast_label, 15, ui_scale)
 	_set_label_font_scale(controls_hint_label, 11, ui_scale)
@@ -506,126 +488,6 @@ func _add_sphere(parent: Node3D, radius: float, material: Material, position: Ve
 	return _add_mesh(parent, sphere, material, position)
 
 
-func _spawn_world_agents() -> void:
-	agent_rng.randomize()
-	for index in range(4):
-		var route := city_map.random_loop_route(true, agent_rng, 50.0, 1600.0, player.global_position, 35.0)
-		if route.is_empty():
-			route = city_map.random_loop_route(true, agent_rng, 50.0, 1600.0, player.global_position, 120.0)
-		if route.is_empty():
-			route = city_map.random_loop_route(true, agent_rng, 50.0, 1600.0, player.global_position, 260.0)
-		if route.size() >= 3:
-			traffic_vehicles.append(_create_moving_agent(route, 6.0 + agent_rng.randf() * 2.5, true, index))
-	for index in range(7):
-		var route := city_map.random_loop_route(false, agent_rng, 20.0, 1800.0, player.global_position, 35.0)
-		if route.is_empty():
-			route = city_map.random_loop_route(false, agent_rng, 20.0, 1800.0, player.global_position, 120.0)
-		if route.is_empty():
-			route = city_map.random_loop_route(false, agent_rng, 20.0, 1800.0, player.global_position, 260.0)
-		if route.size() >= 3:
-			pedestrians.append(_create_moving_agent(route, 0.9 + agent_rng.randf() * 0.7, false, index))
-	if traffic_vehicles.is_empty():
-		push_warning("Tidak ada rute lalu lintas OSM yang dapat digunakan.")
-	if pedestrians.is_empty():
-		push_warning("Tidak ada rute pejalan kaki OSM yang dapat digunakan.")
-
-
-func _create_moving_agent(route: PackedVector3Array, speed: float, is_vehicle: bool, index: int) -> Dictionary:
-	var node := _create_traffic_vehicle(index) if is_vehicle else _create_pedestrian(index)
-	node.position = route[0]
-	add_child(node)
-	var legs: Array[MeshInstance3D] = []
-	if not is_vehicle:
-		for child in node.get_children():
-			if child is MeshInstance3D and child.name.begins_with("Leg"):
-				legs.append(child)
-	return {
-		"node": node,
-		"route": route,
-		"route_index": 1,
-		"speed": speed,
-		"legs": legs,
-		"phase": agent_rng.randf() * TAU
-	}
-
-
-func _create_pedestrian(index: int) -> Node3D:
-	var person := Node3D.new()
-	person.name = "OSM_Pedestrian_%02d" % index
-	var shirts := [Color("#8b614e"), Color("#657b68"), Color("#8a788d"), Color("#ba8d4e"), Color("#54758a")]
-	var shirt := _material(shirts[index % shirts.size()])
-	var torso := CapsuleMesh.new()
-	torso.radius = 0.25
-	torso.height = 0.9
-	_add_mesh(person, torso, shirt, Vector3(0, 1.15, 0))
-	_add_sphere(person, 0.19, materials["skin"], Vector3(0, 1.86, 0))
-
-	var leg_mesh := CapsuleMesh.new()
-	leg_mesh.radius = 0.09
-	leg_mesh.height = 0.66
-	for leg_index in range(2):
-		var leg := _add_mesh(person, leg_mesh, materials["player_pants"], Vector3(-0.11 if leg_index == 0 else 0.11, 0.48, 0))
-		leg.name = "Leg%d" % leg_index
-	return person
-
-
-func _create_traffic_vehicle(index: int) -> Node3D:
-	var vehicle := Node3D.new()
-	vehicle.name = "OSM_Traffic_%02d" % index
-	var paints := [Color("#a84c3d"), Color("#697f78"), Color("#c1bba8"), Color("#52677b")]
-	var paint := _material(paints[index % paints.size()], 0.62)
-	var wheel := SphereMesh.new()
-	wheel.radius = 0.28
-	wheel.height = 0.56
-	wheel.radial_segments = 10
-	wheel.rings = 5
-	for x in [-0.78, 0.78]:
-		for z in [-1.12, 1.12]:
-			_add_mesh(vehicle, wheel, materials["dark"], Vector3(x, 0.3, z))
-	_make_box(vehicle, Vector3(1.7, 0.62, 3.65), Vector3(0, 0.65, 0), paint)
-	_make_box(vehicle, Vector3(1.36, 0.52, 1.75), Vector3(0, 1.17, 0.05), materials["white"])
-	for x in [-0.58, 0.58]:
-		_make_box(vehicle, Vector3(0.18, 0.12, 0.08), Vector3(x, 0.65, -1.86), materials["white"])
-		_make_box(vehicle, Vector3(0.18, 0.12, 0.08), Vector3(x, 0.65, 1.86), materials["bike"])
-	return vehicle
-
-
-func _update_moving_agents(delta: float) -> void:
-	for agent in traffic_vehicles:
-		_advance_moving_agent(agent, delta)
-	for agent in pedestrians:
-		_advance_moving_agent(agent, delta)
-
-
-func _advance_moving_agent(agent: Dictionary, delta: float) -> void:
-	var route: PackedVector3Array = agent["route"]
-	if route.size() < 2:
-		return
-	var node: Node3D = agent["node"]
-	var route_index: int = agent["route_index"]
-	var target := route[route_index]
-	var direction := target - node.position
-	direction.y = 0.0
-	var distance := direction.length()
-	if distance < 0.15:
-		route_index = (route_index + 1) % route.size()
-		target = route[route_index]
-		direction = target - node.position
-		direction.y = 0.0
-		distance = direction.length()
-	if distance > 0.001:
-		direction /= distance
-		node.position += direction * minf(float(agent["speed"]) * delta, distance)
-		node.look_at(node.global_position + direction, Vector3.UP)
-
-	agent["route_index"] = route_index
-	if not agent["legs"].is_empty():
-		agent["phase"] = float(agent["phase"]) + delta * 8.0
-		var legs: Array = agent["legs"]
-		for index in range(legs.size()):
-			legs[index].rotation.x = sin(float(agent["phase"]) + index * PI) * 0.28
-
-
 func _input(event: InputEvent) -> void:
 	_handle_mobile_touch(event)
 	if not event is InputEventKey or not event.pressed or event.echo:
@@ -638,31 +500,23 @@ func _input(event: InputEvent) -> void:
 
 
 func _cycle_weather() -> void:
-	weather_index = (weather_index + 1) % 3
-	_apply_weather()
-	_show_toast("Cuaca berubah · " + weather_status.split(" · ")[0])
-	_save_game()
+	if weather_request_in_progress:
+		_show_toast("Cuaca sedang diperbarui.")
+		return
+	_show_toast("Memperbarui cuaca Jakarta…")
+	_refresh_live_weather(true)
 
 
 func _interact() -> void:
-	if player.global_position.distance_to(food_shop_position) < 2.5:
-		_buy_food()
-	elif not job_active and not job_completed and player.global_position.distance_to(delivery_bike.global_position) < 3.4:
-		delivery_route = city_map.find_route(player.global_position, delivery_goal_position)
-		if delivery_route.size() < 2:
-			push_warning("Rute kurir tidak dapat dihitung dari jaringan jalan OSM.")
-			_show_toast("Rute jalan tidak tersedia.")
-			return
-		job_active = true
-		_update_mission_ui()
-		_show_toast("Pesanan diambil · tujuan ditandai")
-		_update_minimap()
-		_save_game()
+	var place := city_map.find_nearest_place(player.global_position, 10.0)
+	if place.is_empty():
+		_show_toast("Tidak ada lokasi OSM di dekatmu.")
+		return
+	_show_toast("%s · DATA OPENSTREETMAP" % str(place.get("name", "Lokasi")))
 
 
 func _physics_process(delta: float) -> void:
-	elapsed += delta
-	_update_moving_agents(delta)
+	animation_elapsed += delta
 	var direction_input := Vector2(
 		float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
 		float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
@@ -672,8 +526,6 @@ func _physics_process(delta: float) -> void:
 
 	var running := Input.is_key_pressed(KEY_SHIFT) or mobile_run_pressed
 	var speed := 10.0 if running else 5.0
-	if hunger <= 0.0:
-		speed *= 0.65
 	var acceleration := 36.0 if running else 24.0
 	player.velocity.x = move_toward(player.velocity.x, direction.x * speed, acceleration * delta)
 	player.velocity.z = move_toward(player.velocity.z, direction.z * speed, acceleration * delta)
@@ -686,20 +538,10 @@ func _physics_process(delta: float) -> void:
 	if direction.length_squared() > 0.01:
 		player.look_at(player.global_position + direction, Vector3.UP)
 		for i in range(player_legs.size()):
-			player_legs[i].rotation.x = sin(elapsed * 11.0 + i * PI) * 0.45
+			player_legs[i].rotation.x = sin(animation_elapsed * 11.0 + i * PI) * 0.45
 	else:
 		for leg in player_legs:
 			leg.rotation.x = move_toward(leg.rotation.x, 0.0, delta * 4.0)
-
-	if job_active and player.global_position.distance_to(delivery_goal_position) < 5.0:
-		job_active = false
-		job_completed = true
-		delivery_route = PackedVector3Array()
-		money += DELIVERY_PAY
-		_update_mission_ui()
-		_update_status_label()
-		_show_toast("Pesanan terkirim · +Rp 25.000")
-		_save_game()
 
 
 func _process(delta: float) -> void:
@@ -707,64 +549,60 @@ func _process(delta: float) -> void:
 	if viewport_size != hud_viewport_size:
 		_layout_hud(viewport_size)
 
+	clock_elapsed += delta
 	weather_elapsed += delta
-	save_elapsed += delta
-	status_elapsed += delta
-	route_elapsed += delta
 	minimap_elapsed += delta
-	hunger = maxf(0.0, hunger - HUNGER_DECAY_PER_SECOND * delta)
+	interaction_elapsed += delta
 
-	if status_elapsed >= 1.0:
-		status_elapsed = 0.0
-		_update_status_label()
+	if clock_elapsed >= 1.0:
+		clock_elapsed = 0.0
+		_update_clock_label()
 
-	if save_elapsed >= 30.0:
-		save_elapsed = 0.0
-		_save_game()
+	if weather_elapsed >= WEATHER_REFRESH_SECONDS:
+		weather_elapsed = 0.0
+		_refresh_live_weather()
 
-	if weather_elapsed >= 60.0:
-		weather_index = (weather_index + 1) % 3
-		_apply_weather()
-		_show_toast("Perubahan cuaca · " + weather_status.split(" · ")[0])
-		_save_game()
-
-	if job_active and route_elapsed >= 1.5:
-		route_elapsed = 0.0
-		var updated_route := city_map.find_route(player.global_position, delivery_goal_position)
-		if updated_route.size() >= 2:
-			delivery_route = updated_route
 	if minimap_elapsed >= 1.0:
 		minimap_elapsed = 0.0
 		_update_minimap()
+	if interaction_elapsed >= 0.25:
+		interaction_elapsed = 0.0
+		_update_interaction_prompt()
 
 	var target := player.global_position + Vector3(0, 4.8, 9.0)
 	camera.global_position = camera.global_position.lerp(target, 1.0 - exp(-delta * 5.0))
 	camera.look_at(player.global_position + Vector3(0, 1.2, -1.5), Vector3.UP)
 	rain.global_position = player.global_position + Vector3(0, 7.0, 0)
 
-	var near_food_stall := player.global_position.distance_to(food_shop_position) < 2.5
-	var near_bike := player.global_position.distance_to(delivery_bike.global_position) < 3.4
-	if near_food_stall:
-		interaction_label.visible = true
-		interaction_label.text = ("AKSI" if touch_controls_enabled else "E") + "   BELI MAKANAN DI " + food_shop_name.to_upper() + "  ·  " + _format_rupiah(FOOD_PRICE)
-	elif job_active:
-		interaction_label.visible = true
-		interaction_label.text = "RUTE OSM   ·   %d M   ·   LIHAT PETA" % roundi(_route_length(delivery_route))
-	elif not job_completed and near_bike:
-		interaction_label.visible = true
-		interaction_label.text = ("AKSI" if touch_controls_enabled else "E") + "   AMBIL PESANAN KURIR"
-	else:
-		interaction_label.visible = false
-
-	var total_minutes := 17 * 60 + 42 + floori(elapsed / 6.0)
-	clock_label.text = "%02d:%02d" % [int(total_minutes / 60) % 24, total_minutes % 60]
 	toast_label.visible = Time.get_ticks_msec() < toast_until
 
 
+func _update_interaction_prompt() -> void:
+	var nearby_place := city_map.find_nearest_place(player.global_position, 10.0)
+	if not nearby_place.is_empty():
+		interaction_label.visible = true
+		interaction_label.text = ("INFO" if touch_controls_enabled else "E  INFO") + "   " + str(nearby_place.get("name", "LOKASI OSM")).to_upper()
+	else:
+		interaction_label.visible = false
+
+
 func _apply_weather() -> void:
+	if weather_source not in ["LIVE", "CACHE"]:
+		rain.emitting = false
+		world_environment.background_color = Color("#778286")
+		world_environment.ambient_light_color = Color("#9aa4a2")
+		world_environment.ambient_light_energy = 0.7
+		world_environment.fog_light_color = Color("#778286")
+		world_environment.fog_density = 0.009
+		sun.light_color = Color("#f0bd86")
+		sun.light_energy = 1.15
+		weather_status = "CUACA TIDAK TERSEDIA"
+		weather_elapsed = 0.0
+		_update_status_label()
+		return
+
 	match weather_index:
 		0:
-			weather_status = "CERAH · 31°C"
 			rain.emitting = false
 			world_environment.background_color = Color("#91a3a2")
 			world_environment.ambient_light_color = Color("#c1bba4")
@@ -774,7 +612,6 @@ func _apply_weather() -> void:
 			sun.light_color = Color("#ffe0ad")
 			sun.light_energy = 1.35
 		1:
-			weather_status = "HUJAN RINGAN · 28°C"
 			rain.amount = 55 if OS.has_feature("web") else 350
 			rain.emitting = true
 			world_environment.background_color = Color("#778286")
@@ -785,7 +622,6 @@ func _apply_weather() -> void:
 			sun.light_color = Color("#f0bd86")
 			sun.light_energy = 1.15
 		2:
-			weather_status = "HUJAN LEBAT · 25°C"
 			rain.amount = 95 if OS.has_feature("web") else 700
 			rain.emitting = true
 			world_environment.background_color = Color("#4c5a60")
@@ -796,60 +632,143 @@ func _apply_weather() -> void:
 			sun.light_color = Color("#b0bdc0")
 			sun.light_energy = 0.7
 
+	weather_status = "%s · %.1f°C" % [weather_condition, weather_temperature]
 	weather_elapsed = 0.0
 	_update_status_label()
 
 
-func _update_status_label() -> void:
-	if money_label:
-		money_label.text = weather_status + "\nDOMPET  " + _format_rupiah(money) + "\nLAPAR  " + str(roundi(hunger)) + "%"
-
-
-func _buy_food() -> void:
-	if hunger >= 95.0:
-		_show_toast("Kamu masih kenyang.")
+func _load_weather_cache() -> void:
+	if not FileAccess.file_exists(WEATHER_CACHE_PATH):
 		return
-	if money < FOOD_PRICE:
-		_show_toast("Uangmu belum cukup untuk membeli makanan.")
+	var file := FileAccess.open(WEATHER_CACHE_PATH, FileAccess.READ)
+	if file == null:
+		push_warning("Cache cuaca tidak dapat dibuka; memakai kondisi cadangan.")
+		return
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if typeof(parsed) != TYPE_DICTIONARY or typeof(parsed.get("current", null)) != TYPE_DICTIONARY:
+		push_warning("Cache cuaca rusak; memakai kondisi cadangan.")
+		return
+	if not _apply_weather_data(parsed["current"], "CACHE"):
+		push_warning("Isi cache cuaca tidak valid; memakai kondisi cadangan.")
+
+
+func _refresh_live_weather(show_result := false) -> void:
+	if weather_request_in_progress or DisplayServer.get_name() == "headless":
+		return
+	weather_request_in_progress = true
+	var request := HTTPRequest.new()
+	request.timeout = WEATHER_REQUEST_TIMEOUT
+	add_child(request)
+	var error := request.request(WEATHER_API_URL)
+	if error != OK:
+		request.queue_free()
+		weather_request_in_progress = false
+		push_warning("Permintaan cuaca live gagal dimulai: " + error_string(error))
+		if show_result:
+			_show_toast("Cuaca live tidak tersedia · " + weather_source)
 		return
 
-	money -= FOOD_PRICE
-	hunger = minf(100.0, hunger + FOOD_HUNGER_RESTORE)
-	_update_status_label()
-	_show_toast("Nasi bungkus dibeli · -" + _format_rupiah(FOOD_PRICE))
-	_save_game()
+	var response: Array = await request.request_completed
+	request.queue_free()
+	weather_request_in_progress = false
+	if int(response[0]) != HTTPRequest.RESULT_SUCCESS or int(response[1]) != 200:
+		push_warning("Cuaca live tidak tersedia (HTTP %d); mempertahankan %s." % [int(response[1]), weather_source])
+		if show_result:
+			_show_toast("Cuaca live tidak tersedia · " + weather_source)
+		return
 
+	var parsed: Variant = JSON.parse_string((response[3] as PackedByteArray).get_string_from_utf8())
+	if typeof(parsed) != TYPE_DICTIONARY or typeof(parsed.get("current", null)) != TYPE_DICTIONARY:
+		push_warning("Respons cuaca live tidak valid; mempertahankan " + weather_source + ".")
+		if show_result:
+			_show_toast("Respons cuaca tidak valid · " + weather_source)
+		return
+	if not _apply_weather_data(parsed["current"], "LIVE"):
+		push_warning("Data kondisi cuaca live tidak lengkap; mempertahankan " + weather_source + ".")
+		if show_result:
+			_show_toast("Data cuaca tidak lengkap · " + weather_source)
+		return
 
-func _update_mission_ui() -> void:
-	if job_completed:
-		mission_label.text = "•  Pesanan berhasil diantar"
-		mission_note.text = "Upah Rp 25.000 masuk ke dompetmu."
-	elif job_active:
-		mission_label.text = "•  Antar pesanan ke tujuan"
-		mission_note.text = "Antarkan pesanan ke penanda di jalan."
+	var cache := FileAccess.open(WEATHER_CACHE_PATH, FileAccess.WRITE)
+	if cache == null:
+		push_warning("Cache cuaca tidak dapat disimpan: " + error_string(FileAccess.get_open_error()))
 	else:
-		mission_label.text = "•  Pekerjaan kurir"
-		mission_note.text = "Temui kurir, lalu antarkan pesanannya."
+		cache.store_string(JSON.stringify({
+			"fetched_at": Time.get_unix_time_from_system(),
+			"current": parsed["current"]
+		}))
+	if show_result:
+		_show_toast("Cuaca terbaru · " + weather_status)
+
+
+func _apply_weather_data(current: Dictionary, source: String) -> bool:
+	var temperature: Variant = current.get("temperature_2m", null)
+	var code: Variant = current.get("weather_code", null)
+	var precipitation: Variant = current.get("precipitation", null)
+	if typeof(temperature) not in [TYPE_FLOAT, TYPE_INT] \
+		or typeof(code) not in [TYPE_FLOAT, TYPE_INT] \
+		or typeof(precipitation) not in [TYPE_FLOAT, TYPE_INT]:
+		return false
+	var code_value := float(code)
+	if not is_equal_approx(code_value, roundf(code_value)):
+		return false
+
+	weather_temperature = float(temperature)
+	weather_condition = _weather_condition_name(roundi(code_value))
+	weather_index = _weather_visual_index(roundi(code_value), float(precipitation))
+	weather_source = source
+	_apply_weather()
+	return true
+
+
+func _weather_visual_index(code: int, precipitation: float) -> int:
+	if code in [65, 67, 82, 86, 95, 96, 99] or precipitation >= 7.0:
+		return 2
+	if code in [51, 53, 55, 56, 57, 61, 63, 66, 80, 81, 85] or precipitation > 0.0:
+		return 1
+	return 0
+
+
+func _weather_condition_name(code: int) -> String:
+	match code:
+		0:
+			return "CERAH"
+		1, 2, 3:
+			return "BERAWAN"
+		45, 48:
+			return "BERKABUT"
+		51, 53, 55, 56, 57:
+			return "GERIMIS"
+		61, 80, 81:
+			return "HUJAN RINGAN"
+		63:
+			return "HUJAN SEDANG"
+		65, 66, 67, 82, 85, 86:
+			return "HUJAN LEBAT"
+		95, 96, 99:
+			return "BADAI PETIR"
+		_:
+			return "CUACA BERUBAH"
+
+
+func _update_status_label() -> void:
+	if is_instance_valid(status_label):
+		status_label.text = weather_status + " · " + weather_source
 
 
 func _update_minimap() -> void:
 	if minimap:
-		var vehicle_positions := PackedVector3Array()
-		for agent in traffic_vehicles:
-			var node: Node3D = agent["node"]
-			vehicle_positions.append(node.global_position)
-		var pedestrian_positions := PackedVector3Array()
-		for agent in pedestrians:
-			var node: Node3D = agent["node"]
-			pedestrian_positions.append(node.global_position)
-		minimap.update_state(player.global_position, delivery_goal_position, delivery_route, job_active, vehicle_positions, pedestrian_positions)
+		minimap.update_state(player.global_position)
 
 
-func _route_length(route: PackedVector3Array) -> float:
-	var distance := 0.0
-	for index in range(route.size() - 1):
-		distance += route[index].distance_to(route[index + 1])
-	return distance
+func _update_clock_label() -> void:
+	if is_instance_valid(clock_label):
+		clock_label.text = _format_jakarta_time(Time.get_unix_time_from_system())
+
+
+func _format_jakarta_time(unix_time: float) -> String:
+	var jakarta_time := Time.get_datetime_dict_from_unix_time(unix_time + JAKARTA_UTC_OFFSET_SECONDS)
+	return "%02d:%02d WIB" % [jakarta_time.hour, jakarta_time.minute]
 
 
 func _load_game() -> void:
@@ -861,38 +780,8 @@ func _load_game() -> void:
 		push_error("Gagal memuat simpanan game: " + error_string(error))
 		return
 
-	var saved_money: Variant = save.get_value("game", "money", STARTING_MONEY)
-	if typeof(saved_money) == TYPE_INT and saved_money >= 0:
-		money = saved_money
-	else:
-		push_warning("Nilai uang pada simpanan tidak valid; memakai saldo awal.")
-
-	var saved_hunger: Variant = save.get_value("player", "hunger", hunger)
-	if typeof(saved_hunger) == TYPE_FLOAT or typeof(saved_hunger) == TYPE_INT:
-		hunger = clampf(float(saved_hunger), 0.0, 100.0)
-	else:
-		push_warning("Nilai lapar pada simpanan tidak valid; memakai nilai awal.")
-
-	var saved_elapsed: Variant = save.get_value("game", "elapsed", elapsed)
-	if typeof(saved_elapsed) == TYPE_FLOAT or typeof(saved_elapsed) == TYPE_INT:
-		elapsed = maxf(0.0, float(saved_elapsed))
-
-	var saved_weather: Variant = save.get_value("game", "weather_index", weather_index)
-	if typeof(saved_weather) == TYPE_INT and saved_weather >= 0 and saved_weather < 3:
-		weather_index = saved_weather
-
 	var saved_map_version: Variant = save.get_value("game", "map_version", 0)
 	var same_map: bool = typeof(saved_map_version) == TYPE_INT and saved_map_version == MAP_VERSION
-
-	var saved_job_active: Variant = save.get_value("job", "active", job_active)
-	if typeof(saved_job_active) == TYPE_BOOL:
-		job_active = saved_job_active
-
-	var saved_job_completed: Variant = save.get_value("job", "completed", job_completed)
-	if typeof(saved_job_completed) == TYPE_BOOL:
-		job_completed = saved_job_completed
-	if job_completed:
-		job_active = false
 
 	if same_map and save.has_section_key("player", "position"):
 		var saved_position: Variant = save.get_value("player", "position")
@@ -902,19 +791,12 @@ func _load_game() -> void:
 			push_warning("Posisi pemain pada simpanan tidak valid; memakai posisi awal.")
 	else:
 		player.position = city_map.player_spawn_position
-		job_active = false
 
 
 func _save_game() -> void:
 	var save := ConfigFile.new()
 	save.set_value("game", "map_version", MAP_VERSION)
-	save.set_value("game", "money", money)
-	save.set_value("game", "elapsed", elapsed)
-	save.set_value("game", "weather_index", weather_index)
-	save.set_value("player", "hunger", hunger)
 	save.set_value("player", "position", player.position)
-	save.set_value("job", "active", job_active)
-	save.set_value("job", "completed", job_completed)
 
 	var error := save.save(SAVE_PATH)
 	if error != OK:
@@ -930,13 +812,3 @@ func _show_toast(message: String) -> void:
 	toast_label.text = message
 	toast_until = Time.get_ticks_msec() + 2600
 	toast_label.visible = true
-
-
-func _format_rupiah(amount: int) -> String:
-	var digits := str(amount)
-	var formatted := ""
-	for index in range(digits.length()):
-		if index > 0 and (digits.length() - index) % 3 == 0:
-			formatted += "."
-		formatted += digits[index]
-	return "Rp " + formatted

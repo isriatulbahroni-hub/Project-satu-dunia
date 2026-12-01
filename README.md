@@ -1,6 +1,6 @@
-# Nusantara — Simulasi Dunia Hidup
+# Nusantara — Eksplorasi Data Jakarta
 
-Prototipe gameplay Jakarta Pusat. Jalan, footprint bangunan, dan lokasi usaha di area Sarinah–Thamrin berasal dari data OpenStreetMap (OSM). Proyek memakai renderer Compatibility agar lebih sesuai dengan perangkat grafis terintegrasi.
+Game eksplorasi Jakarta Pusat. Jalan, footprint bangunan, dan lokasi usaha di area Sarinah–Thamrin berasal dari OpenStreetMap (OSM). Proyek memakai renderer Compatibility agar lebih sesuai dengan perangkat grafis terintegrasi.
 
 ## Proyek Godot
 
@@ -18,28 +18,31 @@ Godot_v4.7.2-stable_win64_console.exe --headless --path godot --export-release W
 
 `vercel.json` mengarahkan Vercel untuk menyajikan hasil ekspor dari `godot/build/web`. Hubungkan repositori ini ke Vercel dan deploy ulang setelah ekspor dibuat. Untuk pembaruan berikutnya, ekspor ulang ke folder yang sama lalu commit hasil ekspor bersama perubahan game. Simpanan `user://` di browser bergantung pada izin penyimpanan situs/browser.
 
-Ekspor Web menampilkan bayangan dinamis dengan jarak bayangan yang dibatasi, mengurangi partikel hujan menjadi 55 (hujan ringan) dan 95 (hujan lebat), serta memakai detail jendela fasad lebih jarang tanpa pantulan tambahan. Interpolasi fisika diaktifkan agar gerakan pemain dan NPC lebih halus; geometri statis minimap tidak digambar ulang saat penanda bergerak. Ketuk/klik minimap untuk memperbesar; ketuk/klik lagi untuk menutupnya. Tombol LARI di layar sentuh bekerja sebagai tombol aktif/nonaktif, sedangkan Shift di keyboard tetap ditahan untuk berlari. Kanvas Web menyesuaikan ukuran browser; perangkat layar sentuh mendapat joystick virtual, tombol lari, dan tombol aksi. Splash screen dan ikon Godot untuk halaman Web dinonaktifkan. Runtime WebAssembly saat ini sekitar 39,5 MB sebelum kompresi, sedangkan data game sekitar 548 KB; mengurangi ukuran runtime lebih jauh memerlukan template ekspor Godot khusus.
+Ekspor Web menampilkan bayangan dinamis dengan jarak bayangan yang dibatasi, mengurangi partikel hujan menjadi 55 (hujan ringan) dan 95 (hujan lebat), serta memakai detail jendela fasad lebih jarang tanpa pantulan tambahan. Interpolasi fisika dan minimap statis membantu menjaga gerakan pemain tetap halus tanpa memperbarui geometri peta setiap frame. Ketuk/klik minimap untuk memperbesar; ketuk/klik lagi untuk menutupnya. Tombol LARI di layar sentuh bekerja sebagai tombol aktif/nonaktif, sedangkan Shift di keyboard tetap ditahan untuk berlari. Kanvas Web menyesuaikan ukuran browser; perangkat layar sentuh mendapat joystick virtual, tombol lari, dan tombol info. Splash screen dan ikon Godot untuk halaman Web dinonaktifkan. Runtime WebAssembly saat ini sekitar 39,5 MB sebelum kompresi, sedangkan data game sekitar 548 KB; mengurangi ukuran runtime lebih jauh memerlukan template ekspor Godot khusus.
 
 Kontrol:
 
 - `W`, `A`, `S`, `D` / tombol panah: berjalan
 - `Shift`: berlari
-- `E`: ambil pesanan di dekat motor atau beli makanan Rp8.000 di toko pilihan
-- `T`: ganti cuaca (cerah, hujan ringan, hujan lebat); cuaca berubah otomatis setiap menit
-- Layar sentuh: joystick kiri untuk berjalan, **LARI** untuk berlari, **AKSI** untuk berinteraksi
-- Ikuti garis rute di minimap menuju penanda untuk menyelesaikan pesanan dan menerima Rp25.000
+- `E`: tampilkan informasi tempat OSM di dekat pemain
+- `T`: minta pembaruan cuaca Jakarta dari Open-Meteo
+- Layar sentuh: joystick kiri untuk berjalan, **LARI** untuk berlari, **INFO** untuk melihat tempat OSM
 
-Minimap menampilkan jalan, bangunan, lokasi usaha, kendaraan, dan pejalan kaki dari OSM. Kotak jingga menandai kendaraan; titik krem menandai pejalan kaki. Rute kurir dihitung pada jaringan jalan dan diperbarui saat pemain bergerak.
+Minimap menampilkan jalan, bangunan, lokasi usaha dari OSM, dan posisi pemain. Tidak ada kendaraan atau pejalan kaki buatan yang ditampilkan sebagai data nyata. Tempat yang dipetakan dapat didekati untuk melihat nama dari OSM.
 
-Lalu lintas kendaraan dan pejalan kaki bergerak mengikuti rute pada jaringan jalan OSM. Jumlahnya dibatasi agar tetap ringan; model kendaraan dan karakter masih berbentuk sederhana.
-
-Rasa lapar berkurang seiring waktu dan mengurangi kecepatan saat habis. Saldo, lapar, cuaca, posisi pemain, dan status pekerjaan disimpan otomatis di `user://nusantara_save.cfg`.
+Jam HUD memakai waktu sistem perangkat yang dikonversi ke WIB dan berjalan pada kecepatan nyata; jam tidak dipercepat. Akurasinya bergantung pada jam perangkat. Posisi pemain disimpan di `user://nusantara_save.cfg`.
 
 ## Data peta OSM
 
 Peta permainan saat ini adalah satu potongan area Sarinah–Thamrin, bukan seluruh Indonesia. Jalan dan footprint bangunan mengikuti data peta; tinggi bangunan yang tidak tercatat dibuat perkiraan. Nama dan lokasi usaha hanya muncul jika tersedia di OSM. Bentuk 3D masih sederhana, bukan model atau foto bangunan asli.
 
-Kredit: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Data OSM dan basis data turunan tunduk pada [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+Game mencoba mengambil jalan, bangunan, dan tempat usaha terbaru dari Overpass API saat cache lokal belum berumur enam jam. Cache disimpan di `user://central_jakarta_map_cache.json`. Jika server tidak merespons atau perangkat offline, game memakai cache terakhir; jika belum ada cache, game memakai snapshot bawaan. HUD menandai sumber peta sebagai `LIVE`, `CACHE`, atau `SNAPSHOT`. Server Overpass publik dapat sibuk atau tidak tersedia, jadi `LIVE` tidak dijamin setiap sesi.
+
+Cuaca Jakarta diambil dari kondisi terkini model cuaca [Open-Meteo](https://open-meteo.com/), diperbarui setiap 15 menit dan dapat diminta ulang dengan `T`. Ini data model yang diperbarui berkala, bukan pembacaan sensor per detik. Jika API gagal, kondisi terakhir dari `user://jakarta_weather_cache.json` dipakai dan ditandai `CACHE`; tanpa cache, HUD menampilkan cuaca tidak tersedia dan hujan tidak dibuat-buat. Game tidak menampilkan lalu lintas, pejalan kaki, misi, ekonomi, atau kebutuhan pemain palsu karena belum ada sumber live yang terintegrasi untuk data tersebut.
+
+Avatar, efek cuaca, dan bangunan 3D tetap merupakan representasi visual di dalam game. Data peta dapat memakai cache atau snapshot bawaan saat layanan Overpass tidak tersedia; indikator sumber di HUD membedakan kondisi tersebut dari `LIVE`.
+
+Kredit peta: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Data OSM dan basis data turunannya tunduk pada [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Kredit cuaca: [Open-Meteo](https://open-meteo.com/).
 
 Untuk memperbarui potongan peta, jalankan dari folder proyek:
 

@@ -80,32 +80,105 @@ func _run() -> void:
 		quit(1)
 		return
 
-	game.set("weather_index", 2)
-	var weather_key := InputEventKey.new()
-	weather_key.keycode = KEY_T
-	weather_key.pressed = true
-	game.call("_input", weather_key)
-	if not _require(game.get("weather_status") == "CERAH · 31°C" and not game.get("rain").emitting, "The clear-weather control failed."):
-		quit(1)
-		return
-	game.call("_input", weather_key)
-	if not _require(game.get("weather_status") == "HUJAN RINGAN · 28°C" and game.get("rain").emitting, "The light-rain control failed."):
-		quit(1)
-		return
-	game.call("_input", weather_key)
-	if not _require(game.get("weather_status") == "HUJAN LEBAT · 25°C" and game.get("rain").emitting, "The heavy-rain control failed."):
-		quit(1)
-		return
-
-	game.set("money", 20000)
-	game.set("hunger", 50.0)
-	game.call("_buy_food")
-	if not _require(int(game.get("money")) == 12000 and is_equal_approx(float(game.get("hunger")), 95.0), "Buying food did not update money and hunger."):
-		quit(1)
-		return
-
-	var player: CharacterBody3D = game.get("player")
 	var city: OSMCity = game.get("city_map")
+	var overpass_response := {
+		"elements": [
+			{
+				"type": "way",
+				"id": 101,
+				"geometry": [
+					{"lat": -6.1875, "lon": 106.8229},
+					{"lat": -6.1875, "lon": 106.8231}
+				],
+				"tags": {"highway": "residential", "name": "Jalan Contoh"}
+			},
+			{
+				"type": "way",
+				"id": 202,
+				"geometry": [
+					{"lat": -6.1876, "lon": 106.8230},
+					{"lat": -6.1876, "lon": 106.8231},
+					{"lat": -6.1877, "lon": 106.8231},
+					{"lat": -6.1877, "lon": 106.8230},
+					{"lat": -6.1876, "lon": 106.8230}
+				],
+				"tags": {"building": "commercial", "building:levels": "5"}
+			},
+			{
+				"type": "node",
+				"id": 303,
+				"lat": -6.1875,
+				"lon": 106.8230,
+				"tags": {"shop": "convenience", "name": "Warung Contoh"}
+			}
+		]
+	}
+	var normalized_map: Dictionary = city.call("_normalize_overpass_data", overpass_response)
+	if not _require(
+		normalized_map.get("roads", []).size() == 1
+		and normalized_map.get("buildings", []).size() == 1
+		and normalized_map.get("places", []).size() == 1
+		and is_equal_approx(float(normalized_map["buildings"][0]["height"]), 15.0),
+		"Live OSM data was not normalized into roads, buildings and places."
+	):
+		quit(1)
+		return
+
+	game.set("weather_source", "OFFLINE")
+	game.call("_apply_weather")
+	if not _require(game.get("weather_status") == "CUACA TIDAK TERSEDIA" and not game.get("rain").emitting, "Unavailable weather was presented as real weather."):
+		quit(1)
+		return
+	if not _require(game.call("_format_jakarta_time", 0.0) == "07:00 WIB", "The clock did not convert UTC to Jakarta time."):
+		quit(1)
+		return
+
+	if not _require(
+		bool(game.call("_apply_weather_data", {
+			"temperature_2m": 26.9,
+			"precipitation": 8.0,
+			"weather_code": 95.0
+		}, "LIVE"))
+		and game.get("weather_status") == "BADAI PETIR · 26.9°C"
+		and game.get("weather_source") == "LIVE"
+		and int(game.get("weather_index")) == 2
+		and game.get("rain").emitting,
+		"Live Open-Meteo data did not apply temperature and storm conditions."
+	):
+		quit(1)
+		return
+	if not _require(
+		bool(game.call("_apply_weather_data", {
+			"temperature_2m": 24.5,
+			"precipitation": 0.0,
+			"weather_code": 2.0
+		}, "CACHE"))
+		and game.get("weather_status") == "BERAWAN · 24.5°C"
+		and game.get("weather_source") == "CACHE"
+		and int(game.get("weather_index")) == 0
+		and not game.get("rain").emitting,
+		"Cached Open-Meteo conditions did not replace the previous weather."
+	):
+		quit(1)
+		return
+
+	if not _require(not _has_fake_agents(game), "Generated traffic or pedestrian agents are still in the world."):
+		quit(1)
+		return
+
+	var place := city.find_nearest_place(city.player_spawn_position, 1000.0)
+	if not _require(not place.is_empty(), "The real OSM map did not expose a nearby place."):
+		quit(1)
+		return
+	var player: CharacterBody3D = game.get("player")
+	player.global_position = city.get_place_world_position(place)
+	var action_button: Button = game.get("touch_action_button")
+	action_button.emit_signal("pressed")
+	var toast: Label = game.get("toast_label")
+	if not _require(toast.text.contains(str(place.get("name", ""))) and toast.text.contains("OPENSTREETMAP"), "The mobile info button did not show real OSM place information."):
+		quit(1)
+		return
+
 	var walking_distance := await _measure_player_travel(game, player, city.player_spawn_position, false)
 	var running_distance := await _measure_player_travel(game, player, city.player_spawn_position, true)
 	if not _require(walking_distance > 0.5, "Player movement did not advance while walking."):
@@ -115,44 +188,7 @@ func _run() -> void:
 		quit(1)
 		return
 
-	var pedestrians: Array = game.get("pedestrians")
-	var pedestrian: Dictionary = pedestrians[0]
-	var pedestrian_node: Node3D = pedestrian["node"]
-	var pedestrian_start := pedestrian_node.global_position
-	for _frame in range(8):
-		await physics_frame
-	if not _require(pedestrian_node.global_position.distance_to(pedestrian_start) > 0.05, "Pedestrian movement did not advance on physics frames."):
-		quit(1)
-		return
-
-	game.set("job_active", false)
-	game.set("job_completed", false)
-	var bike: Node3D = game.get("delivery_bike")
-	player.global_position = bike.global_position
-	player.velocity = Vector3.ZERO
-	game.set("food_shop_position", bike.global_position + Vector3(1000, 0, 1000))
-	var action_button: Button = game.get("touch_action_button")
-	action_button.emit_signal("pressed")
-	if not _require(bool(game.get("job_active")) and game.get("delivery_route").size() >= 2, "The action button did not start a courier job with a route."):
-		quit(1)
-		return
-
-	game.call("_update_minimap")
-	if not _require(minimap.show_destination and minimap.route.size() >= 2, "The active courier route was not displayed on the minimap."):
-		quit(1)
-		return
-
-	var money_before_delivery: int = game.get("money")
-	player.global_position = city.delivery_goal_position
-	player.velocity = Vector3.ZERO
-	game.set("touch_move_direction", Vector2.ZERO)
-	for _frame in range(3):
-		await physics_frame
-	if not _require(bool(game.get("job_completed")) and int(game.get("money")) == money_before_delivery + 25000, "Delivering the order did not complete the job and award payment."):
-		quit(1)
-		return
-
-	print("Gameplay feature test passed: map, mobile controls, movement, weather, food, courier route, delivery and payment.")
+	print("Gameplay feature test passed: real OSM place info, live weather, Jakarta clock, minimap and mobile movement.")
 	quit()
 
 
@@ -166,6 +202,15 @@ func _measure_player_travel(game: Node3D, player: CharacterBody3D, start: Vector
 	game.set("touch_move_direction", Vector2.ZERO)
 	game.set("mobile_run_pressed", false)
 	return player.global_position.distance_to(start)
+
+
+func _has_fake_agents(node: Node) -> bool:
+	for child in node.get_children():
+		if child.name.begins_with("OSM_Traffic_") or child.name.begins_with("OSM_Pedestrian_"):
+			return true
+		if _has_fake_agents(child):
+			return true
+	return false
 
 
 func _require(condition: bool, message: String) -> bool:
