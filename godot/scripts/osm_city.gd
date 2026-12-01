@@ -6,24 +6,11 @@ signal map_data_ready
 const MAP_DATA_PATH := "res://data/central_jakarta_map.json"
 const MAP_CACHE_PATH := "user://central_jakarta_map_cache.json"
 const MAP_CACHE_MAX_AGE := 21600.0
+const MAP_CACHE_SCHEMA_VERSION := 2
 const MAP_REQUEST_TIMEOUT := 12.0
 const MAP_API_URL := "https://overpass.openstreetmap.fr/api/interpreter"
 const MAP_BOUNDS := Vector4(106.8175, -6.1925, 106.8285, -6.1815)
 const MAP_ORIGIN := Vector2(-6.1875, 106.823)
-const BUILDING_COLORS := [
-	Color("#b9aa91"),
-	Color("#9eaaa5"),
-	Color("#9db2b8"),
-	Color("#bba58c"),
-	Color("#98a7a5"),
-	Color("#c0b49f")
-]
-const OFFICE_BUILDING_COLORS := [
-	Color("#879da2"),
-	Color("#a0b0ad"),
-	Color("#aaa395"),
-	Color("#879ba8")
-]
 const BUSINESS_BUILDING_TYPES := [
 	"bank",
 	"commercial",
@@ -32,7 +19,6 @@ const BUSINESS_BUILDING_TYPES := [
 	"office",
 	"retail"
 ]
-
 var roads: Array = []
 var buildings: Array = []
 var places: Array = []
@@ -44,8 +30,13 @@ var road_node_ids: Dictionary = {}
 var road_point_ids: Array[int] = []
 var facade_window_count := 0
 var rooftop_unit_count := 0
+var pitched_roof_count := 0
+var stepped_building_count := 0
+var mosque_dome_count := 0
 var map_data_source := "SNAPSHOT"
 var map_initialized := false
+var rendered_building_count := 0
+var building_part_count := 0
 
 func _ready() -> void:
 	var cache_info := _read_cached_map_data()
@@ -129,6 +120,8 @@ func _read_cached_map_data() -> Dictionary:
 	if typeof(parsed) != TYPE_DICTIONARY or typeof(parsed.get("data", null)) != TYPE_DICTIONARY:
 		push_warning("Cache peta rusak; memakai snapshot bawaan.")
 		return {}
+	if int(parsed.get("schema_version", 0)) != MAP_CACHE_SCHEMA_VERSION:
+		return {}
 	return parsed
 
 
@@ -138,6 +131,7 @@ func _save_cached_map_data(data: Dictionary) -> void:
 		push_warning("Cache peta tidak dapat disimpan: " + error_string(FileAccess.get_open_error()))
 		return
 	file.store_string(JSON.stringify({
+		"schema_version": MAP_CACHE_SCHEMA_VERSION,
 		"cached_at": Time.get_unix_time_from_system(),
 		"data": data
 	}))
@@ -145,8 +139,8 @@ func _save_cached_map_data(data: Dictionary) -> void:
 
 func _fetch_live_map_data() -> Dictionary:
 	var bounds := "(%f,%f,%f,%f)" % [MAP_BOUNDS.y, MAP_BOUNDS.x, MAP_BOUNDS.w, MAP_BOUNDS.z]
-	var query := "[out:json][timeout:15];(way[\"highway\"]%s;way[\"building\"]%s;node[\"shop\"~\"convenience|supermarket|kiosk\"]%s;way[\"shop\"~\"convenience|supermarket|kiosk\"]%s;node[\"brand\"~\"Indomaret|Alfamart\"]%s;way[\"brand\"~\"Indomaret|Alfamart\"]%s;node[\"amenity\"=\"fuel\"]%s;way[\"amenity\"=\"fuel\"]%s;);out tags geom;" % [
-		bounds, bounds, bounds, bounds, bounds, bounds, bounds, bounds
+	var query := "[out:json][timeout:15];(way[\"highway\"]%s;way[\"building\"]%s;way[\"building:part\"]%s;node[\"shop\"~\"convenience|supermarket|kiosk\"]%s;way[\"shop\"~\"convenience|supermarket|kiosk\"]%s;node[\"brand\"~\"Indomaret|Alfamart\"]%s;way[\"brand\"~\"Indomaret|Alfamart\"]%s;node[\"amenity\"=\"fuel\"]%s;way[\"amenity\"=\"fuel\"]%s;);out tags geom;" % [
+		bounds, bounds, bounds, bounds, bounds, bounds, bounds, bounds, bounds
 	]
 	var request := HTTPRequest.new()
 	request.timeout = MAP_REQUEST_TIMEOUT
@@ -215,14 +209,30 @@ func _normalize_overpass_data(data: Variant) -> Dictionary:
 				"points": points.duplicate()
 			})
 
-		if tags.has("building") and str(tags["building"]) != "no" and points.size() >= 3:
+		var building_type := str(tags.get("building", tags.get("building:part", "")))
+		if (tags.has("building") or tags.has("building:part")) and building_type != "no" and points.size() >= 3:
 			if points[0] == points[points.size() - 1]:
 				points.remove_at(points.size() - 1)
 			if points.size() >= 3:
 				buildings_data.append({
 					"id": osm_id,
-					"type": str(tags["building"]),
+					"type": building_type,
 					"height": _osm_building_height(tags),
+					"height_source": _osm_building_height_source(tags),
+					"levels": _osm_optional_number(tags.get("building:levels", "")),
+					"min_height": _osm_optional_number(tags.get("min_height", "")),
+					"min_level": _osm_optional_number(tags.get("building:min_level", "")),
+					"part": str(tags.get("building:part", "")) == "yes",
+					"roof_shape": str(tags.get("roof:shape", "")),
+					"roof_height": _osm_optional_number(tags.get("roof:height", "")),
+					"roof_direction": str(tags.get("roof:direction", "")),
+					"roof_orientation": str(tags.get("roof:orientation", "")),
+					"roof_color": str(tags.get("roof:colour", tags.get("roof:color", ""))),
+					"color": str(tags.get("building:colour", tags.get("building:color", tags.get("colour", tags.get("color", ""))))),
+					"roof_material": str(tags.get("roof:material", "")),
+					"material": str(tags.get("building:material", tags.get("material", ""))),
+					"facade_material": str(tags.get("building:facade:material", "")),
+					"name": str(tags.get("name", "")),
 					"points": points.duplicate()
 				})
 
@@ -262,6 +272,20 @@ func _osm_building_height(tags: Dictionary) -> float:
 	if str(tags.get("building", "")) in ["commercial", "office", "retail", "hotel"]:
 		return 12.0
 	return 7.5
+
+
+func _osm_building_height_source(tags: Dictionary) -> String:
+	if _osm_optional_number(tags.get("height", "")) > 0.0:
+		return "height"
+	if _osm_optional_number(tags.get("building:levels", "")) > 0.0:
+		return "levels"
+	return "estimated"
+
+
+func _osm_optional_number(value: Variant) -> float:
+	var raw_value := str(value).strip_edges().split(" ")[0]
+	var parsed_value := raw_value.to_float()
+	return maxf(0.0, parsed_value)
 
 
 func _osm_polygon_center(points: Array) -> Array:
@@ -449,12 +473,18 @@ func _road_width(kind: String) -> float:
 
 
 func _build_buildings() -> void:
+	rendered_building_count = 0
+	building_part_count = 0
+	pitched_roof_count = 0
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var collision_faces := PackedVector3Array()
 	var rendered_count := 0
 
-	for building in buildings:
+	for building_value in buildings:
+		if typeof(building_value) != TYPE_DICTIONARY:
+			continue
+		var building: Dictionary = building_value
 		var polygon := PackedVector2Array()
 		for item in building.get("points", []):
 			if item is Array and item.size() >= 2:
@@ -466,19 +496,55 @@ func _build_buildings() -> void:
 		if triangulation.size() < 3:
 			continue
 
-		var building_id: String = building.get("id", str(rendered_count))
 		var building_type: String = building.get("type", "yes")
-		var color := _building_color(building_id, building_type)
+		var color := _building_color(
+			str(building.get("color", "")),
+			str(building.get("material", ""))
+		)
 		var height: float = clampf(float(building.get("height", 7.5)), 3.0, 120.0)
+		var tagged_min_height := float(building.get("min_height", 0.0))
+		if tagged_min_height <= 0.0:
+			tagged_min_height = float(building.get("min_level", 0.0)) * 3.0
+		var bottom_height := clampf(tagged_min_height, 0.0, height - 0.1)
 		var signed_area := _polygon_signed_area(polygon)
 		if absf(signed_area) < 0.01:
 			continue
+		var roof_color := _building_color(
+			str(building.get("roof_color", "")),
+			str(building.get("roof_material", ""))
+		).darkened(0.08)
 
-		_append_roof(surface, polygon, triangulation, height, color, signed_area)
-		_append_building_walls(surface, polygon, height, color, signed_area, building_type, collision_faces)
-		if _append_rooftop_unit(surface, polygon, height, color):
-			rooftop_unit_count += 1
+		var roof_shape := _building_roof_shape(str(building.get("roof_shape", "")))
+		var roof_height := float(building.get("roof_height", 0.0))
+		if roof_shape != "flat":
+			if roof_height <= 0.0:
+				var bounds: Rect2 = _polygon_bounds(polygon)
+				roof_height = clampf(minf(bounds.size.x, bounds.size.y) * 0.22, 0.9, 3.2)
+			else:
+				roof_height = clampf(roof_height, 0.0, minf(height * 0.45, 12.0))
+
+		_append_building_walls(surface, polygon, bottom_height, height, color, signed_area, building_type, collision_faces)
+		if bool(building.get("part", false)):
+			building_part_count += 1
+
+		var roof_triangulation := Geometry2D.triangulate_polygon(polygon)
+		if roof_triangulation.size() >= 3:
+			_append_roof(
+				surface,
+				polygon,
+				roof_triangulation,
+				height,
+				roof_height,
+				roof_shape,
+				roof_color,
+				signed_area,
+				str(building.get("roof_direction", "")),
+				str(building.get("roof_orientation", ""))
+			)
+			if roof_shape != "flat":
+				pitched_roof_count += 1
 		rendered_count += 1
+		rendered_building_count = rendered_count
 
 	if rendered_count == 0:
 		push_error("Tidak ada footprint bangunan OSM yang dapat dibangun.")
@@ -499,25 +565,168 @@ func _build_buildings() -> void:
 	add_child(collision_body)
 
 
-func _building_color(building_id: String, building_type: String) -> Color:
-	var palette: Array = OFFICE_BUILDING_COLORS if building_type in BUSINESS_BUILDING_TYPES else BUILDING_COLORS
-	return palette[absi(building_id.hash()) % palette.size()]
+func _building_color(tagged_color := "", material_tag := "") -> Color:
+	var fallback := Color("#a5a49d")
+	if not tagged_color.is_empty():
+		return Color.from_string(tagged_color, fallback)
+	match material_tag.to_lower().split(";")[0].strip_edges():
+		"brick":
+			return Color("#a87967")
+		"concrete":
+			return Color("#9e9a8f")
+		"glass":
+			return Color("#82989b")
+		"stone":
+			return Color("#aaa493")
+		"wood":
+			return Color("#96795a")
+		"metal":
+			return Color("#737f82")
+	return fallback
 
 
-func _append_roof(surface: SurfaceTool, polygon: PackedVector2Array, triangles: PackedInt32Array, height: float, color: Color, signed_area: float) -> void:
-	var roof_color := color.darkened(0.08)
-	for index in range(0, triangles.size(), 3):
-		var a := polygon[triangles[index]]
-		var b := polygon[triangles[index + 1]]
-		var c := polygon[triangles[index + 2]]
-		if signed_area > 0.0:
-			var swap := b
-			b = c
-			c = swap
-		_add_colored_vertex(surface, Vector3(a.x, height, a.y), roof_color, Vector3.UP)
-		_add_colored_vertex(surface, Vector3(b.x, height, b.y), roof_color, Vector3.UP)
-		_add_colored_vertex(surface, Vector3(c.x, height, c.y), roof_color, Vector3.UP)
-	_append_roof_parapet(surface, polygon, height, color, signed_area)
+func _building_roof_shape(tagged_shape: String) -> String:
+	var normalized_shape := tagged_shape.to_lower()
+	if normalized_shape in ["flat", "gabled", "hipped", "pyramidal", "skillion", "mansard", "round", "dome"]:
+		return normalized_shape
+	return "flat"
+
+
+func _inset_building_polygon(polygon: PackedVector2Array, scale: float) -> PackedVector2Array:
+	var center := Vector2.ZERO
+	for point in polygon:
+		center += point
+	center /= float(polygon.size())
+	if not Geometry2D.is_point_in_polygon(center, polygon):
+		return polygon
+
+	var inset := PackedVector2Array()
+	for point in polygon:
+		inset.append(center + (point - center) * scale)
+	return inset
+
+
+func _append_roof(surface: SurfaceTool, polygon: PackedVector2Array, triangles: PackedInt32Array, wall_height: float, roof_height: float, roof_shape: String, color: Color, signed_area: float, roof_direction: String, roof_orientation: String) -> void:
+	if roof_shape == "flat" or roof_height <= 0.0:
+		for index in range(0, triangles.size(), 3):
+			var a := polygon[triangles[index]]
+			var b := polygon[triangles[index + 1]]
+			var c := polygon[triangles[index + 2]]
+			if signed_area > 0.0:
+				var swap := b
+				b = c
+				c = swap
+			_add_colored_vertex(surface, Vector3(a.x, wall_height, a.y), color, Vector3.UP)
+			_add_colored_vertex(surface, Vector3(b.x, wall_height, b.y), color, Vector3.UP)
+			_add_colored_vertex(surface, Vector3(c.x, wall_height, c.y), color, Vector3.UP)
+		return
+
+	var center := Vector2.ZERO
+	for point in polygon:
+		center += point
+	center /= float(polygon.size())
+	var axis := _longest_building_axis(polygon)
+	if roof_orientation.to_lower() == "across":
+		axis = Vector2(-axis.y, axis.x)
+	var direction_degrees := _roof_direction_degrees(roof_direction)
+	if direction_degrees >= 0.0:
+		var direction_radians := deg_to_rad(direction_degrees)
+		axis = Vector2(sin(direction_radians), -cos(direction_radians))
+	var minimum_projection := INF
+	var maximum_projection := -INF
+	for point in polygon:
+		var projection := point.dot(axis)
+		minimum_projection = minf(minimum_projection, projection)
+		maximum_projection = maxf(maximum_projection, projection)
+	var ridge_start := center + axis * (minimum_projection - center.dot(axis))
+	var ridge_end := center + axis * (maximum_projection - center.dot(axis))
+
+	if roof_shape in ["pyramidal", "round", "dome"]:
+		ridge_start = center
+		ridge_end = center
+	elif roof_shape == "hipped":
+		var ridge_length := maximum_projection - minimum_projection
+		var ridge_inset := ridge_length * 0.16
+		ridge_start += axis * ridge_inset
+		ridge_end -= axis * ridge_inset
+
+	for index in range(polygon.size()):
+		var a := polygon[index]
+		var b := polygon[(index + 1) % polygon.size()]
+		var ridge_a := _roof_ridge_point(a, axis, ridge_start, ridge_end)
+		var ridge_b := _roof_ridge_point(b, axis, ridge_start, ridge_end)
+		var a_bottom := Vector3(a.x, wall_height, a.y)
+		var b_bottom := Vector3(b.x, wall_height, b.y)
+		var ridge_a_top := Vector3(ridge_a.x, wall_height + roof_height, ridge_a.y)
+		var ridge_b_top := Vector3(ridge_b.x, wall_height + roof_height, ridge_b.y)
+		_append_roof_triangle(surface, a_bottom, b_bottom, ridge_b_top, color)
+		_append_roof_triangle(surface, a_bottom, ridge_b_top, ridge_a_top, color)
+
+
+func _roof_ridge_point(point: Vector2, axis: Vector2, ridge_start: Vector2, ridge_end: Vector2) -> Vector2:
+	var start_projection := ridge_start.dot(axis)
+	var end_projection := ridge_end.dot(axis)
+	if is_equal_approx(start_projection, end_projection):
+		return ridge_start
+	var weight := clampf((point.dot(axis) - start_projection) / (end_projection - start_projection), 0.0, 1.0)
+	return ridge_start.lerp(ridge_end, weight)
+
+
+func _longest_building_axis(polygon: PackedVector2Array) -> Vector2:
+	var center := Vector2.ZERO
+	for point in polygon:
+		center += point
+	center /= float(polygon.size())
+	var covariance_xx := 0.0
+	var covariance_yy := 0.0
+	var covariance_xy := 0.0
+	for point in polygon:
+		var offset := point - center
+		covariance_xx += offset.x * offset.x
+		covariance_yy += offset.y * offset.y
+		covariance_xy += offset.x * offset.y
+	var angle := 0.5 * atan2(2.0 * covariance_xy, covariance_xx - covariance_yy)
+	return Vector2(cos(angle), sin(angle)).normalized()
+
+
+func _roof_direction_degrees(value: String) -> float:
+	var normalized := value.strip_edges().to_upper()
+	if normalized.is_valid_float():
+		return fposmod(normalized.to_float(), 360.0)
+	var compass_directions := {
+		"N": 0.0,
+		"NE": 45.0,
+		"E": 90.0,
+		"SE": 135.0,
+		"S": 180.0,
+		"SW": 225.0,
+		"W": 270.0,
+		"NW": 315.0
+	}
+	return float(compass_directions.get(normalized, -1.0))
+
+
+func _polygon_bounds(polygon: PackedVector2Array) -> Rect2:
+	var minimum := Vector2(INF, INF)
+	var maximum := Vector2(-INF, -INF)
+	for point in polygon:
+		minimum.x = minf(minimum.x, point.x)
+		minimum.y = minf(minimum.y, point.y)
+		maximum.x = maxf(maximum.x, point.x)
+		maximum.y = maxf(maximum.y, point.y)
+	return Rect2(minimum, maximum - minimum)
+
+
+func _append_roof_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
+	var normal := (b - a).cross(c - a).normalized()
+	if normal.y < 0.0:
+		var swap := b
+		b = c
+		c = swap
+		normal = -normal
+	_add_colored_vertex(surface, a, color, normal)
+	_add_colored_vertex(surface, b, color, normal)
+	_add_colored_vertex(surface, c, color, normal)
 
 
 func _append_roof_parapet(surface: SurfaceTool, polygon: PackedVector2Array, height: float, color: Color, signed_area: float) -> void:
@@ -558,7 +767,7 @@ func _append_roof_parapet(surface: SurfaceTool, polygon: PackedVector2Array, hei
 			_add_colored_vertex(surface, inner_a, parapet_color, Vector3.UP)
 
 
-func _append_building_walls(surface: SurfaceTool, polygon: PackedVector2Array, height: float, color: Color, signed_area: float, building_type: String, collision_faces: PackedVector3Array) -> void:
+func _append_building_walls(surface: SurfaceTool, polygon: PackedVector2Array, bottom_height: float, top_height: float, color: Color, signed_area: float, building_type: String, collision_faces: PackedVector3Array) -> void:
 	for index in range(polygon.size()):
 		var a := polygon[index]
 		var b := polygon[(index + 1) % polygon.size()]
@@ -567,27 +776,27 @@ func _append_building_walls(surface: SurfaceTool, polygon: PackedVector2Array, h
 		if signed_area < 0.0:
 			normal = -normal
 
-		var a_bottom := Vector3(a.x, 0.0, a.y)
-		var b_bottom := Vector3(b.x, 0.0, b.y)
-		var a_top := Vector3(a.x, height, a.y)
-		var b_top := Vector3(b.x, height, b.y)
+		var a_bottom := Vector3(a.x, bottom_height, a.y)
+		var b_bottom := Vector3(b.x, bottom_height, b.y)
+		var a_top := Vector3(a.x, top_height, a.y)
+		var b_top := Vector3(b.x, top_height, b.y)
 		if signed_area > 0.0:
 			_add_building_face(surface, a_bottom, a_top, b_top, color, normal, collision_faces)
 			_add_building_face(surface, a_bottom, b_top, b_bottom, color, normal, collision_faces)
 		else:
 			_add_building_face(surface, a_bottom, b_top, a_top, color, normal, collision_faces)
 			_add_building_face(surface, a_bottom, b_bottom, b_top, color, normal, collision_faces)
-		facade_window_count += _append_facade_details(surface, a, b, height, color, normal, signed_area, building_type)
 
 
-func _append_facade_details(surface: SurfaceTool, a: Vector2, b: Vector2, height: float, color: Color, normal: Vector3, signed_area: float, building_type: String) -> int:
+func _append_facade_details(surface: SurfaceTool, a: Vector2, b: Vector2, bottom_height: float, top_height: float, color: Color, normal: Vector3, signed_area: float, building_type: String) -> int:
 	var edge := b - a
 	var edge_length := edge.length()
-	if edge_length < 2.8:
+	if edge_length < 2.8 or top_height - bottom_height < 1.2:
 		return 0
 
-	var floor_count := clampi(floori(height / 3.2), 1, 32)
-	var floor_height := height / float(floor_count)
+	var wall_height := top_height - bottom_height
+	var floor_count := clampi(floori(wall_height / 3.2), 1, 32)
+	var floor_height := wall_height / float(floor_count)
 	var bay_count := clampi(floori(edge_length / 5.5), 1, 12)
 	var bay_spacing := edge_length / float(bay_count + 1)
 	var window_width := minf(2.0, bay_spacing * 0.72)
@@ -599,14 +808,14 @@ func _append_facade_details(surface: SurfaceTool, a: Vector2, b: Vector2, height
 	var web_optimized := OS.has_feature("web")
 	var detail_stride := 2 if web_optimized else 1
 
-	var base_a := Vector3(a.x, 0.28, a.y) + normal * 0.025
-	var base_b := Vector3(b.x, 0.28, b.y) + normal * 0.025
+	var base_a := Vector3(a.x, bottom_height + 0.28, a.y) + normal * 0.025
+	var base_b := Vector3(b.x, bottom_height + 0.28, b.y) + normal * 0.025
 	var base_top_a := base_a + Vector3.UP * 0.16
 	var base_top_b := base_b + Vector3.UP * 0.16
 	_append_facade_quad(surface, base_a, base_top_a, base_top_b, base_b, color.darkened(0.18), normal, signed_area)
 
 	for floor_index in range(1, floor_count):
-		var band_y := floor_height * float(floor_index)
+		var band_y := bottom_height + floor_height * float(floor_index)
 		var band_a := Vector3(a.x, band_y - 0.035, a.y) + normal * 0.018
 		var band_b := Vector3(b.x, band_y - 0.035, b.y) + normal * 0.018
 		_append_facade_quad(
@@ -621,12 +830,12 @@ func _append_facade_details(surface: SurfaceTool, a: Vector2, b: Vector2, height
 		)
 
 	for floor_index in range(0, floor_count, detail_stride):
-		var center_y := floor_height * (float(floor_index) + 0.5)
+		var center_y := bottom_height + floor_height * (float(floor_index) + 0.5)
 		var floor_window_height := window_height
-		if floor_index == 0 and building_type in BUSINESS_BUILDING_TYPES:
+		if floor_index == 0 and bottom_height <= 0.01 and building_type in BUSINESS_BUILDING_TYPES:
 			floor_window_height = minf(1.9, floor_height * 0.76)
 			center_y = maxf(center_y, floor_window_height * 0.5 + 0.32)
-		if center_y + floor_window_height * 0.5 > height - 0.18:
+		if center_y + floor_window_height * 0.5 > top_height - 0.18:
 			continue
 
 		for bay_index in range(0, bay_count, detail_stride):
@@ -752,6 +961,72 @@ func _append_rooftop_unit(surface: SurfaceTool, polygon: PackedVector2Array, hei
 	_add_colored_vertex(surface, front_left_top, equipment_top_color, Vector3.UP)
 	_add_colored_vertex(surface, back_right_top, equipment_top_color, Vector3.UP)
 	_add_colored_vertex(surface, front_right_top, equipment_top_color, Vector3.UP)
+	return true
+
+
+func _add_mosque_rooftop_features(polygon: PackedVector2Array, roof_height: float, feature_color: Color) -> bool:
+	var bounds: Rect2 = _polygon_bounds(polygon)
+	var short_side := minf(bounds.size.x, bounds.size.y)
+	if short_side < 4.0:
+		return false
+
+	var center := Vector2.ZERO
+	for point in polygon:
+		center += point
+	center /= float(polygon.size())
+
+	var dome_radius := clampf(short_side * 0.18, 1.3, 4.0)
+	var dome_height := dome_radius * 0.9
+	var dome_mesh := SphereMesh.new()
+	dome_mesh.radius = 1.0
+	dome_mesh.height = 2.0
+	dome_mesh.radial_segments = 16
+	dome_mesh.rings = 8
+	var dome := MeshInstance3D.new()
+	dome.name = "OSM_Mosque_Dome"
+	dome.mesh = dome_mesh
+	dome.material_override = _make_material(feature_color.lightened(0.35))
+	dome.scale = Vector3(dome_radius, dome_height * 0.5, dome_radius)
+	dome.position = Vector3(center.x, roof_height + dome_height * 0.5, center.y)
+	add_child(dome)
+
+	var axis := _longest_building_axis(polygon)
+	var minimum_projection := INF
+	var maximum_projection := -INF
+	for point in polygon:
+		var projection := point.dot(axis)
+		minimum_projection = minf(minimum_projection, projection)
+		maximum_projection = maxf(maximum_projection, projection)
+	var minaret_height := clampf(short_side * 0.38, 4.0, 10.0)
+	var minaret_material := _make_material(feature_color.lightened(0.18))
+	for projection in [
+		lerpf(minimum_projection, maximum_projection, 0.12),
+		lerpf(minimum_projection, maximum_projection, 0.88)
+	]:
+		var projected_distance := float(projection)
+		var position: Vector2 = center + axis * (projected_distance - center.dot(axis))
+		var shaft_mesh := CylinderMesh.new()
+		shaft_mesh.top_radius = 0.2
+		shaft_mesh.bottom_radius = 0.34
+		shaft_mesh.height = minaret_height
+		shaft_mesh.radial_segments = 8
+		var shaft := MeshInstance3D.new()
+		shaft.name = "OSM_Mosque_Minaret"
+		shaft.mesh = shaft_mesh
+		shaft.material_override = minaret_material
+		shaft.position = Vector3(position.x, roof_height + minaret_height * 0.5, position.y)
+		add_child(shaft)
+
+		var tip_mesh := CylinderMesh.new()
+		tip_mesh.top_radius = 0.0
+		tip_mesh.bottom_radius = 0.38
+		tip_mesh.height = 0.9
+		tip_mesh.radial_segments = 8
+		var tip := MeshInstance3D.new()
+		tip.mesh = tip_mesh
+		tip.material_override = minaret_material
+		tip.position = Vector3(position.x, roof_height + minaret_height + 0.45, position.y)
+		add_child(tip)
 	return true
 
 

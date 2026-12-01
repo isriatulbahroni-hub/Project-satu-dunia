@@ -16,6 +16,12 @@ func configure(bounds: Rect2, map_roads: Array, map_buildings: Array, map_places
 	queue_redraw()
 
 
+func set_view_transform(map_scale: float, map_offset: Vector2) -> void:
+	_map_scale = map_scale
+	_map_offset = map_offset
+	queue_redraw()
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		queue_redraw()
@@ -25,10 +31,8 @@ func _draw() -> void:
 	if map_bounds.size.x <= 0.0 or map_bounds.size.y <= 0.0:
 		return
 
-	var padding := 7.0
-	_map_scale = minf((size.x - padding * 2.0) / map_bounds.size.x, (size.y - padding * 2.0) / map_bounds.size.y)
-	var drawn_size := map_bounds.size * _map_scale
-	_map_offset = (size - drawn_size) * 0.5
+	if _map_scale <= 0.0:
+		return
 
 	for building in buildings:
 		var points := _feature_points(building)

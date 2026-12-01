@@ -49,6 +49,19 @@ def building_height(tags):
     return 7.5
 
 
+def building_height_source(tags):
+    if optional_number(tags.get("height", "")) > 0.0:
+        return "height"
+    if optional_number(tags.get("building:levels", "")) > 0.0:
+        return "levels"
+    return "estimated"
+
+
+def optional_number(value):
+    match = re.match(r"\s*(\d+(?:\.\d+)?)", value)
+    return float(match.group(1)) if match else 0.0
+
+
 def place_record(tags, point, osm_id):
     if tags.get("amenity") == "fuel":
         kind = "fuel"
@@ -129,15 +142,34 @@ def import_map(bbox):
                 }
             )
 
-        if tags.get("building") and tags["building"] != "no" and len(points) >= 4:
+        building_type = tags.get("building") or tags.get("building:part", "")
+        if building_type and building_type != "no" and len(points) >= 4:
             if points[0] == points[-1]:
                 points = points[:-1]
             if len(points) >= 3:
                 buildings.append(
                     {
                         "id": osm_id,
-                        "type": tags["building"],
+                        "type": building_type,
                         "height": building_height(tags),
+                        "height_source": building_height_source(tags),
+                        "levels": optional_number(tags.get("building:levels", "")),
+                        "min_height": optional_number(tags.get("min_height", "")),
+                        "min_level": optional_number(tags.get("building:min_level", "")),
+                        "part": tags.get("building:part") == "yes",
+                        "roof_shape": tags.get("roof:shape", ""),
+                        "roof_height": optional_number(tags.get("roof:height", "")),
+                        "roof_direction": tags.get("roof:direction", ""),
+                        "roof_orientation": tags.get("roof:orientation", ""),
+                        "roof_color": tags.get("roof:colour", tags.get("roof:color", "")),
+                        "roof_material": tags.get("roof:material", ""),
+                        "color": tags.get(
+                            "building:colour",
+                            tags.get("building:color", tags.get("colour", tags.get("color", ""))),
+                        ),
+                        "material": tags.get("building:material", tags.get("material", "")),
+                        "facade_material": tags.get("building:facade:material", ""),
+                        "name": tags.get("name", ""),
                         "points": points,
                     }
                 )

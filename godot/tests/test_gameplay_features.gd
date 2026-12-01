@@ -25,17 +25,70 @@ func _run() -> void:
 	mouse_click.button_index = MOUSE_BUTTON_LEFT
 	mouse_click.pressed = true
 	minimap.call("_gui_input", mouse_click)
+	mouse_click.pressed = false
+	minimap.call("_gui_input", mouse_click)
 	if not _require(not bool(game.get("minimap_expanded")), "A mouse click did not close the expanded minimap."):
+		quit(1)
+		return
+
+	var wheel_zoom := InputEventMouseButton.new()
+	wheel_zoom.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel_zoom.pressed = true
+	wheel_zoom.position = minimap.size * 0.5
+	var zoom_before := float(minimap.get("_zoom_scale"))
+	minimap.call("_gui_input", wheel_zoom)
+	if not _require(float(minimap.get("_zoom_scale")) > zoom_before, "Mouse-wheel input did not zoom the OSM map."):
+		quit(1)
+		return
+	for _zoom_step in range(35):
+		minimap.call("_zoom_at", minimap.size * 0.5, 1.2)
+	if not _require(float(minimap.get("_zoom_scale")) > 100.0, "The OSM map imposed an artificial zoom-in ceiling."):
 		quit(1)
 		return
 
 	var touch_tap := InputEventScreenTouch.new()
 	touch_tap.pressed = true
+	touch_tap.index = 3
 	minimap.call("_gui_input", touch_tap)
 	if not _require(bool(game.get("minimap_expanded")), "A touchscreen tap did not open the minimap."):
 		quit(1)
 		return
+	touch_tap.pressed = false
 	minimap.call("_gui_input", touch_tap)
+
+	var pinch_first := InputEventScreenTouch.new()
+	pinch_first.index = 4
+	pinch_first.position = Vector2(100, 100)
+	pinch_first.pressed = true
+	minimap.call("_gui_input", pinch_first)
+	var pinch_second := InputEventScreenTouch.new()
+	pinch_second.index = 5
+	pinch_second.position = Vector2(200, 100)
+	pinch_second.pressed = true
+	minimap.call("_gui_input", pinch_second)
+	var pinch_zoom_before := float(minimap.get("_zoom_scale"))
+	var pinch_drag := InputEventScreenDrag.new()
+	pinch_drag.index = 4
+	pinch_drag.position = Vector2(70, 100)
+	minimap.call("_gui_input", pinch_drag)
+	if not _require(float(minimap.get("_zoom_scale")) > pinch_zoom_before, "Two-finger pinch did not zoom the OSM map."):
+		quit(1)
+		return
+	pinch_first.pressed = false
+	minimap.call("_gui_input", pinch_first)
+	pinch_second.pressed = false
+	minimap.call("_gui_input", pinch_second)
+	if not _require(bool(game.get("minimap_expanded")), "Ending a pinch unexpectedly closed the map."):
+		quit(1)
+		return
+
+	touch_tap.pressed = true
+	minimap.call("_gui_input", touch_tap)
+	touch_tap.pressed = false
+	minimap.call("_gui_input", touch_tap)
+	if not _require(not bool(game.get("minimap_expanded")), "A touchscreen tap did not close the expanded minimap."):
+		quit(1)
+		return
 
 	var mobile_layer := CanvasLayer.new()
 	game.add_child(mobile_layer)
@@ -102,7 +155,36 @@ func _run() -> void:
 					{"lat": -6.1877, "lon": 106.8230},
 					{"lat": -6.1876, "lon": 106.8230}
 				],
-				"tags": {"building": "commercial", "building:levels": "5"}
+				"tags": {
+					"building": "commercial",
+					"building:levels": "5",
+					"roof:shape": "gabled",
+					"roof:height": "2.2",
+					"roof:colour": "#675648",
+					"building:colour": "#b9aa91",
+					"building:material": "glass",
+					"name": "Gedung Contoh"
+				}
+			},
+			{
+				"type": "way",
+				"id": 204,
+				"geometry": [
+					{"lat": -6.1878, "lon": 106.8232},
+					{"lat": -6.1878, "lon": 106.8234},
+					{"lat": -6.1880, "lon": 106.8234},
+					{"lat": -6.1880, "lon": 106.8232},
+					{"lat": -6.1878, "lon": 106.8232}
+				],
+				"tags": {
+					"building:part": "yes",
+					"height": "22",
+					"min_height": "6",
+					"roof:shape": "gabled",
+					"roof:height": "3",
+					"roof:direction": "NE",
+					"roof:orientation": "along"
+				}
 			},
 			{
 				"type": "node",
@@ -116,10 +198,27 @@ func _run() -> void:
 	var normalized_map: Dictionary = city.call("_normalize_overpass_data", overpass_response)
 	if not _require(
 		normalized_map.get("roads", []).size() == 1
-		and normalized_map.get("buildings", []).size() == 1
+		and normalized_map.get("buildings", []).size() == 2
 		and normalized_map.get("places", []).size() == 1
-		and is_equal_approx(float(normalized_map["buildings"][0]["height"]), 15.0),
-		"Live OSM data was not normalized into roads, buildings and places."
+		and is_equal_approx(float(normalized_map["buildings"][0]["height"]), 15.0)
+		and normalized_map["buildings"][0]["roof_shape"] == "gabled"
+		and is_equal_approx(float(normalized_map["buildings"][0]["roof_height"]), 2.2)
+		and normalized_map["buildings"][0]["roof_color"] == "#675648"
+		and normalized_map["buildings"][0]["color"] == "#b9aa91"
+		and normalized_map["buildings"][0]["material"] == "glass"
+		and normalized_map["buildings"][0]["name"] == "Gedung Contoh",
+		"Live OSM building tags were not retained with roads, buildings and places."
+	):
+		quit(1)
+		return
+	var building_part: Dictionary = normalized_map["buildings"][1]
+	if not _require(
+		building_part["part"]
+		and is_equal_approx(float(building_part["height"]), 22.0)
+		and is_equal_approx(float(building_part["min_height"]), 6.0)
+		and building_part["roof_shape"] == "gabled"
+		and building_part["roof_direction"] == "NE",
+		"OSM building-part geometry and vertical/roof metadata were not retained."
 	):
 		quit(1)
 		return
@@ -130,6 +229,83 @@ func _run() -> void:
 		quit(1)
 		return
 	if not _require(game.call("_format_jakarta_time", 0.0) == "07:00 WIB", "The clock did not convert UTC to Jakarta time."):
+		quit(1)
+		return
+	var jakarta_noon_utc := Time.get_unix_time_from_datetime_dict({
+		"year": 2026,
+		"month": 6,
+		"day": 21,
+		"hour": 5,
+		"minute": 0,
+		"second": 0
+	})
+	var noon_sun: Dictionary = game.call("_solar_position", jakarta_noon_utc)
+	if not _require(float(noon_sun["elevation"]) > 55.0, "Jakarta midday sun was not calculated above the horizon."):
+		quit(1)
+		return
+	game.call("_update_solar_lighting", jakarta_noon_utc)
+	if not _require(game.get("sun").visible and float(game.get("sun").light_energy) > 0.5, "Daylight did not illuminate the world."):
+		quit(1)
+		return
+	if not _require(not game.get("moon").visible, "Moonlight remained active during daytime."):
+		quit(1)
+		return
+
+	var known_new_moon_utc := Time.get_unix_time_from_datetime_dict({
+		"year": 2000,
+		"month": 1,
+		"day": 6,
+		"hour": 18,
+		"minute": 14,
+		"second": 0
+	})
+	var new_moon: Dictionary = game.call("_moon_position", known_new_moon_utc)
+	var full_moon: Dictionary = game.call("_moon_position", known_new_moon_utc + 14.765 * 86400.0)
+	if not _require(
+		float(new_moon["illumination"]) < 0.02 and float(full_moon["illumination"]) > 0.98,
+		"Lunar phase illumination did not distinguish new moon from full moon."
+	):
+		quit(1)
+		return
+	game.call("_update_solar_lighting", known_new_moon_utc)
+	var new_moon_ambient := float(game.get("world_environment").ambient_light_energy)
+	game.call("_update_solar_lighting", known_new_moon_utc + 14.765 * 86400.0)
+	if not _require(
+		not game.get("sun").visible
+		and game.get("moon").visible
+		and float(game.get("moon").light_energy) > 0.0
+		and float(game.get("sky_material").get_shader_parameter("moon_strength")) > 0.0,
+		"A visible full moon did not illuminate the world and render in the sky."
+	):
+		quit(1)
+		return
+	if not _require(
+		float(game.get("world_environment").ambient_light_energy) > new_moon_ambient,
+		"Nighttime ambient light did not respond to the lunar phase."
+	):
+		quit(1)
+		return
+
+	var jakarta_midnight_utc := Time.get_unix_time_from_datetime_dict({
+		"year": 2026,
+		"month": 6,
+		"day": 21,
+		"hour": 17,
+		"minute": 0,
+		"second": 0
+	})
+	var midnight_sun: Dictionary = game.call("_solar_position", jakarta_midnight_utc)
+	if not _require(float(midnight_sun["elevation"]) < -30.0, "Jakarta midnight sun position was not below the horizon."):
+		quit(1)
+		return
+	game.call("_update_solar_lighting", jakarta_midnight_utc)
+	if not _require(
+		not game.get("sun").visible
+		and is_zero_approx(float(game.get("sun").light_energy))
+		and game.get("moon") is DirectionalLight3D
+		and float(game.get("world_environment").ambient_light_energy) >= 0.5,
+		"Nighttime did not switch off the sun or retain moon/ambient lighting."
+	):
 		quit(1)
 		return
 
@@ -188,7 +364,7 @@ func _run() -> void:
 		quit(1)
 		return
 
-	print("Gameplay feature test passed: real OSM place info, live weather, Jakarta clock, minimap and mobile movement.")
+	print("Gameplay feature test passed: real OSM place info, live weather, Jakarta day/night, minimap and mobile movement.")
 	quit()
 
 
