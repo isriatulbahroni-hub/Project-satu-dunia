@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#10191c" />
+    <title>Jakarta — Dunia Hidup</title>
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap");
+
+      :root {
+        color-scheme: dark;
+        font-family: "Manrope", sans-serif;
+        background: #10191c;
+        color: #f3f5ef;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      * { box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+      body { background: #10191c; }
+      #game { position: fixed; inset: 0; }
+      #game canvas { display: block; width: 100%; height: 100%; }
+
+      .grain {
+        position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: .14;
+        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.19'/%3E%3C/svg%3E");
+        mix-blend-mode: soft-light;
+      }
+
+      .shade {
+        position: fixed; inset: 0; pointer-events: none; z-index: 1;
+        background: linear-gradient(90deg, rgba(7,14,16,.77), rgba(7,14,16,.18) 48%, transparent 76%),
+          linear-gradient(0deg, rgba(7,14,16,.74), transparent 30%, rgba(7,14,16,.14));
+      }
+
+      .hud { position: fixed; z-index: 3; inset: 0; pointer-events: none; }
+      .topbar {
+        position: absolute; top: 28px; left: 34px; right: 34px;
+        display: flex; align-items: flex-start; justify-content: space-between;
+      }
+      .brand { display: flex; gap: 12px; align-items: center; }
+      .brand-mark {
+        width: 37px; height: 37px; display: grid; place-items: center; border: 1px solid #d5e0d04d;
+        color: #d7edaf; font-size: 15px; font-weight: 800; border-radius: 11px;
+        background: #1923219c; backdrop-filter: blur(12px);
+      }
+      .brand-name { font-size: 11px; letter-spacing: .19em; text-transform: uppercase; font-weight: 800; }
+      .brand-sub { color: #a6b0a7; font: 10px "DM Mono", monospace; margin-top: 4px; letter-spacing: .1em; }
+      .top-right { display: flex; align-items: center; gap: 8px; }
+      .pill {
+        height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+        border: 1px solid #ecf1e51f; background: #111a1bc9; border-radius: 8px;
+        font: 10px "DM Mono", monospace; color: #e6ebe2; letter-spacing: .04em;
+        backdrop-filter: blur(14px);
+      }
+      .live { width: 6px; height: 6px; background: #b7d883; border-radius: 50%; box-shadow: 0 0 10px #b7d883; }
+
+      .left-panel { position: absolute; left: 44px; top: 50%; width: 320px; transform: translateY(-45%); }
+      .eyebrow { color: #c4de94; text-transform: uppercase; letter-spacing: .2em; font-size: 9px; font-weight: 700; }
+      h1 { font-size: clamp(42px, 5.5vw, 68px); line-height: .96; letter-spacing: -.065em; margin: 12px 0 14px; font-weight: 600; }
+      h1 span { color: #d3e6b1; font-weight: 400; }
+      .description { color: #d2d8d0b8; font-size: 12px; line-height: 1.8; max-width: 290px; }
+      .rule { width: 42px; height: 1px; background: #c4de94; margin: 22px 0 18px; opacity: .8; }
+      .mission-label { color: #8e9b91; font: 9px "DM Mono", monospace; letter-spacing: .15em; text-transform: uppercase; margin-bottom: 10px; }
+      .mission { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 9px; }
+      .mission-dot { width: 7px; height: 7px; background: #e4ad67; border-radius: 50%; box-shadow: 0 0 12px #e4ad6777; }
+      .mission-note { margin: 7px 0 0 16px; color: #a6b0a7; font-size: 10px; line-height: 1.6; }
+
+      .bottom {
+        position: absolute; bottom: 25px; left: 34px; right: 34px;
+        display: flex; justify-content: space-between; align-items: flex-end;
+      }
+      .controls { display: flex; gap: 17px; color: #d5dbd2; font: 9px "DM Mono", monospace; }
+      .control { display: flex; gap: 7px; align-items: center; }
+      kbd {
+        min-width: 24px; height: 23px; display: inline-grid; place-items: center; padding: 0 6px;
+        color: #f1f3eb; background: #111a1bd9; border: 1px solid #f2f4eb38; border-radius: 5px;
+        font: 9px "DM Mono", monospace;
+      }
+      .world-status { color: #abb5ab; display: flex; align-items: center; gap: 8px; font: 9px "DM Mono", monospace; }
+      .weather-icon { color: #d4dfcb; font-size: 13px; }
+      .version { position: absolute; right: 0; bottom: 30px; color: #7c8981; font: 8px "DM Mono", monospace; letter-spacing: .08em; }
+
+      .interaction {
+        position: absolute; left: 50%; bottom: 78px; transform: translateX(-50%);
+        padding: 9px 13px; display: none; align-items: center; gap: 9px;
+        background: #10191ddd; border: 1px solid #e8eee52e; border-radius: 8px;
+        color: #e9eee5; font-size: 10px; backdrop-filter: blur(12px); white-space: nowrap;
+      }
+      .interaction.visible { display: flex; }
+      .interaction kbd { min-width: 20px; height: 19px; }
+      .toast {
+        position: absolute; left: 50%; top: 22%; transform: translate(-50%, 8px);
+        opacity: 0; transition: .25s ease; padding: 12px 16px; border: 1px solid #d4e8b044;
+        border-radius: 8px; background: #17211ee8; color: #e9f2d9; font-size: 11px;
+        box-shadow: 0 12px 40px #0005;
+      }
+      .toast.show { transform: translate(-50%, 0); opacity: 1; }
+      .crosshair {
+        position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; border-radius: 50%;
+        background: #f5f6ef99; box-shadow: 0 0 8px #000; opacity: .65;
+      }
+      .loading {
+        position: fixed; z-index: 5; inset: 0; display: grid; place-items: center;
+        background: #10191c; color: #dce5d2; font: 11px "DM Mono", monospace;
+        letter-spacing: .12em; transition: opacity .6s;
+      }
+      .loading.hidden { opacity: 0; pointer-events: none; }
+      .loading span { animation: pulse 1.2s ease-in-out infinite alternate; }
+      @keyframes pulse { to { opacity: .4; } }
+      @media (max-width: 720px) {
+        .topbar { top: 16px; left: 16px; right: 16px; }
+        .top-right .pill:nth-child(2) { display: none; }
+        .left-panel { left: 20px; width: 250px; top: 53%; }
+        h1 { font-size: 48px; }
+        .description { font-size: 11px; max-width: 225px; }
+        .bottom { left: 16px; right: 16px; bottom: 17px; }
+        .controls { gap: 8px; flex-wrap: wrap; max-width: 240px; }
+        .version { display: none; }
+      }
+    </style>
+    <script type="importmap">
+      { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js" } }
+    </script>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div class="shade"></div>
+    <div class="grain"></div>
+    <div class="hud">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark">N</div>
+          <div><div class="brand-name">Nusantara</div><div class="brand-sub">SIMULASI DUNIA HIDUP</div></div>
+        </div>
+        <div class="top-right">
+          <div class="pill"><span class="live"></span> SIMULASI AKTIF</div>
+          <div class="pill">JAKARTA <span style="color:#7e8b80">/</span> INDONESIA</div>
+          <div class="pill" id="clock">17:42</div>
+        </div>
+      </header>
+
+      <section class="left-panel">
+        <div class="eyebrow">01 — Kota pertama</div>
+        <h1>Jakarta,<br /><span>menjelang hujan.</span></h1>
+        <div class="description">Satu kota. Banyak kehidupan yang berjalan bersamaan. Mulai dari jalanan ini—lalu bangun simulasi seluruh Indonesia, wilayah demi wilayah.</div>
+        <div class="rule"></div>
+        <div class="mission-label">Aktivitas tersedia</div>
+        <div class="mission"><span class="mission-dot"></span><span id="missionTitle">Kirim pesanan ke warung</span></div>
+        <div id="missionNote" class="mission-note">Cari motor kurir di dekat warung, lalu mulai pekerjaan pertamamu.</div>
+      </section>
+
+      <div class="crosshair"></div>
+      <div id="interaction" class="interaction"><kbd>E</kbd><span>Ambil pesanan kurir</span></div>
+      <div id="toast" class="toast">Pesanan selesai <strong>+Rp 25.000</strong></div>
+      <footer class="bottom">
+        <div class="controls">
+          <div class="control"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>JALAN</span></div>
+          <div class="control"><kbd>SHIFT</kbd><span>BERLARI</span></div>
+          <div class="control"><kbd>E</kbd><span>INTERAKSI</span></div>
+        </div>
+        <div class="world-status"><span class="weather-icon">☂</span><span id="weather">HUJAN RINGAN · 28°C</span><span style="color:#65736a">|</span><span>UANG <b id="money" style="color:#d8e6bf">Rp 125.000</b></span></div>
+        <div class="version">PROTOTIPE 0.1 &nbsp; / &nbsp; JAKARTA</div>
+      </footer>
+    </div>
+    <div class="loading" id="loading"><span>MENYIAPKAN JAKARTA...</span></div>
+
+    <script type="module">
+      import * as THREE from "three";
+
+      const mount = document.querySelector("#game");
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x78858a);
+      scene.fog = new THREE.FogExp2(0x78858a, 0.012);
+
+      const camera = new THREE.PerspectiveCamera(54, innerWidth / innerHeight, 0.1, 180);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      mount.appendChild(renderer.domElement);
+
+      const hemi = new THREE.HemisphereLight(0xc5d5db, 0x323532, 1.3);
+      scene.add(hemi);
+      const sun = new THREE.DirectionalLight(0xffc28a, 2.7);
+      sun.position.set(-16, 25, 16);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.camera.left = -30; sun.shadow.camera.right = 30;
+      sun.shadow.camera.top = 35; sun.shadow.camera.bottom = -35;
+      sun.shadow.bias = -0.0004;
+      scene.add(sun);
+
+      const mat = (color, roughness = .82, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+      const materials = {
+        asphalt: mat(0x343b3c, .94), sidewalk: mat(0x747673), curb: mat(0xb3aa94),
+        concrete: mat(0xbcb7aa), cream: mat(0xcbbd9f), blue: mat(0x687d80),
+        faded: mat(0x9b806e), dark: mat(0x394244), glass: new THREE.MeshStandardMaterial({ color: 0x52686a, roughness: .32, metalness: .15 }),
+        windowLit: new THREE.MeshStandardMaterial({ color: 0xe9b86d, emissive: 0x8e5522, emissiveIntensity: .55 }),
+        leaf: mat(0x415444), leafLight: mat(0x607251), trunk: mat(0x55483b),
+        white: mat(0xd6d2c3), yellow: mat(0xdcbf72), red: mat(0x893f36), green: mat(0x647665)
+      };
+
+      function box(parent, size, position, material, cast = true) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+        mesh.position.set(...position);
+        mesh.castShadow = cast;
+        mesh.receiveShadow = true;
+        parent.add(mesh);
+        return mesh;
+      }
+      function cylinder(parent, radiusTop, radiusBottom, height, position, material, segments = 8) {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusTop, radiusBottom, height, segments), material);
+        mesh.position.set(...position);
+        mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh);
+        return mesh;
+      }
+
+      const ground = box(scene, [180, .2, 180], [0, -.18, 0], mat(0x4a514c), false);
+      box(scene, [12, .08, 150], [0, -.03, 0], materials.asphalt, false);
+      for (const x of [-7.3, 7.3]) {
+        box(scene, [2.4, .14, 150], [x, .02, 0], materials.sidewalk, false);
+        box(scene, [.22, .2, 150], [Math.sign(x) * 6.05, -.01, 0], materials.curb, false);
+        box(scene, [.09, .012, 150], [Math.sign(x) * 5.83, .052, 0], materials.white, false);
+      }
+      for (let z = -68; z < 70; z += 13) {
+        box(scene, [.12, .015, 5.5], [0, .055, z], materials.yellow, false);
+      }
+      for (let z = -18; z < -13; z += 1.35) {
+        box(scene, [11.5, .025, .48], [0, .06, z], materials.white, false);
+      }
+
+      function facadeTexture(baseColor, seed) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 256; canvas.height = 512;
+        const context = canvas.getContext("2d");
+        const color = new THREE.Color(baseColor);
+        const hex = `#${color.getHexString()}`;
+        context.fillStyle = hex; context.fillRect(0, 0, canvas.width, canvas.height);
+        let state = seed + 17;
+        const random = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
+        for (let i = 0; i < 13; i++) {
+          const x = random() * canvas.width;
+          const width = 2 + random() * 14;
+          context.fillStyle = `rgba(27,30,28,${.025 + random() * .07})`;
+          context.fillRect(x, random() * 80, width, canvas.height * (.55 + random() * .45));
+        }
+        for (let y = 0; y < canvas.height; y += 84) {
+          context.fillStyle = "rgba(25,29,27,.09)";
+          context.fillRect(0, y, canvas.width, 3);
+          context.fillStyle = "rgba(244,230,200,.12)";
+          context.fillRect(0, y + 3, canvas.width, 2);
+        }
+        for (let i = 0; i < 1700; i++) {
+          const shade = random() > .5 ? "255,241,207" : "24,27,25";
+          context.fillStyle = `rgba(${shade},${random() * .1})`;
+          context.fillRect(random() * canvas.width, random() * canvas.height, 1 + random() * 2, 1 + random() * 4);
+        }
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        return texture;
+      }
+      const buildingMats = [materials.concrete, materials.cream, materials.blue, materials.faded, materials.dark].map((base, i) => {
+        const textured = base.clone();
+        textured.map = facadeTexture(base.color, i + 1);
+        textured.color.set(0xffffff);
+        textured.needsUpdate = true;
+        return textured;
+      });
+      const windowGeo = new THREE.BoxGeometry(.78, 1.03, .065);
+      const shopNames = ["WARUNG", "KELONTONG", "KOPI", "FOTO COPY", "KOS"];
+      function building(x, z, width, depth, floors, material, seed) {
+        const group = new THREE.Group();
+        const height = floors * 2.15 + 1.1;
+        const body = box(group, [width, height, depth], [0, height / 2, 0], material);
+        body.material = material;
+        box(group, [width + .24, .24, depth + .2], [0, height + .09, 0], materials.dark);
+        box(group, [width + .36, .12, depth + .28], [0, .2, 0], materials.curb);
+        const cols = Math.max(2, Math.floor(width / 1.35));
+        for (let floor = 0; floor < floors; floor++) {
+          for (let col = 0; col < cols; col++) {
+            const wx = -width / 2 + (col + .5) * width / cols;
+            const wy = 1.55 + floor * 2.15;
+            const windowMaterial = ((seed * 7 + floor * 3 + col * 5) % 9 === 0) ? materials.windowLit : materials.glass;
+            const win = new THREE.Mesh(windowGeo, windowMaterial);
+            win.position.set(wx, wy, depth / 2 + .038);
+            win.castShadow = false; group.add(win);
+            box(group, [.84, .075, .13], [wx, wy - .57, depth / 2 + .04], materials.curb, false);
+            box(group, [.045, .99, .08], [wx, wy, depth / 2 + .09], materials.dark, false);
+            if ((floor + col + seed) % 4 === 0) {
+              box(group, [.52, .23, .3], [wx, wy - .81, depth / 2 + .15], materials.white, false);
+              box(group, [.56, .055, .32], [wx, wy - .94, depth / 2 + .15], materials.dark, false);
+            }
+          }
+        }
+        const awningMat = [materials.red, materials.green, materials.yellow][seed % 3];
+        box(group, [width * .68, .18, .8], [0, 2.18, depth / 2 + .42], awningMat);
+        const signCanvas = document.createElement("canvas");
+        signCanvas.width = 512; signCanvas.height = 128;
+        const signContext = signCanvas.getContext("2d");
+        signContext.fillStyle = seed % 2 ? "#25312c" : "#eee1bf";
+        signContext.fillRect(0, 0, 512, 128);
+        signContext.fillStyle = seed % 2 ? "#e5d09c" : "#423d31";
+        signContext.font = "700 54px Arial";
+        signContext.textAlign = "center"; signContext.textBaseline = "middle";
+        signContext.fillText(shopNames[seed % shopNames.length], 256, 65);
+        const signTexture = new THREE.CanvasTexture(signCanvas);
+        signTexture.colorSpace = THREE.SRGBColorSpace;
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(width * .55, .46), new THREE.MeshBasicMaterial({ map: signTexture }));
+        sign.position.set(0, 2.78, depth / 2 + .53);
+        group.add(sign);
+        box(group, [width * .37, .88, .11], [0, .78, depth / 2 + .04], materials.dark, false);
+        box(group, [width * .24, .62, .08], [width * .3, .88, depth / 2 + .045], materials.glass, false);
+        // Rooftop water tank and antenna give the skyline a lived-in silhouette.
+        cylinder(group, .46, .52, .9, [width * .25, height + .7, 0], materials.dark, 10);
+        box(group, [.08, 1.9, .08], [-width * .25, height + .97, 0], materials.dark);
+        box(group, [.75, .07, .07], [-width * .25, height + 1.55, 0], materials.dark);
+        group.position.set(x, 0, z);
+        scene.add(group);
+        return group;
+      }
+
+      const bldgs = [];
+      for (let i = 0; i < 13; i++) {
+        const z = -58 + i * 9.5;
+        const floorsA = 2 + ((i * 3) % 5), floorsB = 2 + ((i * 7 + 1) % 5);
+        bldgs.push(building(-10.2 - (i % 3) * .8, z, 4.7 + (i % 2), 5.2, floorsA, buildingMats[(i * 3) % buildingMats.length], i));
+        bldgs.push(building(10.3 + ((i + 1) % 3) * .7, z + 4, 4.7 + ((i + 1) % 2), 5.2, floorsB, buildingMats[(i * 2 + 1) % buildingMats.length], i + 2));
+      }
+
+      function tree(x, z, scale = 1) {
+        const g = new THREE.Group();
+        cylinder(g, .2 * scale, .34 * scale, 2.8 * scale, [0, 1.4 * scale, 0], materials.trunk, 7);
+        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.45 * scale, 1), materials.leaf);
+        crown.position.set(0, 3.25 * scale, 0); crown.castShadow = true; crown.receiveShadow = true; g.add(crown);
+        const crown2 = new THREE.Mesh(new THREE.IcosahedronGeometry(1.05 * scale, 1), materials.leafLight);
+        crown2.position.set(.5 * scale, 3.55 * scale, .25 * scale); crown2.castShadow = true; g.add(crown2);
+        g.position.set(x, 0, z); scene.add(g);
+      }
+      for (let z = -57; z < 60; z += 13) { tree(-6.9, z, .72); tree(6.9, z + 5, .7); }
+
+      function car(x, z, color, angle = 0, size = 1) {
+        const g = new THREE.Group();
+        const paint = mat(color, .34, .18);
+        box(g, [1.8 * size, .65 * size, 3.7 * size], [0, .66 * size, 0], paint);
+        box(g, [1.48 * size, .66 * size, 1.8 * size], [0, 1.16 * size, -.12 * size], materials.glass);
+        box(g, [.28 * size, .17 * size, .07], [0, .93 * size, 1.86 * size], materials.white, false);
+        box(g, [.28 * size, .17 * size, .07], [0, .93 * size, -1.86 * size], materials.red, false);
+        for (const wx of [-.92, .92]) for (const wz of [-1.22, 1.22]) {
+          cylinder(g, .32 * size, .32 * size, .18 * size, [wx * size, .39 * size, wz * size], materials.dark, 12).rotation.z = Math.PI / 2;
+        }
+        g.position.set(x, 0, z); g.rotation.y = angle; scene.add(g);
+        return g;
+      }
+      const traffic = [
+        car(-2.2, -11, 0x7d5140, 0), car(2.2, -34, 0x667877, Math.PI),
+        car(-2.2, 19, 0x9b895f), car(2.2, 44, 0x445556, Math.PI)
+      ];
+
+      function motorbike(x, z) {
+        const g = new THREE.Group();
+        const black = materials.dark;
+        for (const wz of [-.72, .62]) cylinder(g, .31, .31, .14, [0, .32, wz], black, 12).rotation.z = Math.PI / 2;
+        box(g, [.28, .36, .82], [0, .68, -.06], mat(0x9e4735, .42, .05));
+        box(g, [.48, .16, .42], [0, .95, -.22], black);
+        cylinder(g, .08, .08, .78, [0, .95, .18], materials.dark, 8).rotation.x = Math.PI / 2;
+        const rider = new THREE.Mesh(new THREE.SphereGeometry(.24, 12, 10), mat(0x302f2b));
+        rider.position.set(0, 1.37, -.11); rider.castShadow = true; g.add(rider);
+        const helmet = new THREE.Mesh(new THREE.SphereGeometry(.22, 12, 10), mat(0xd3c59a));
+        helmet.position.set(0, 1.63, -.14); helmet.castShadow = true; g.add(helmet);
+        g.position.set(x, 0, z); scene.add(g); return g;
+      }
+      const deliveryBike = motorbike(4.5, -4.5);
+
+      function makePlayer() {
+        const g = new THREE.Group();
+        const shirt = mat(0x647768), pants = mat(0x373d3d), skin = mat(0x9b735c);
+        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(.34, .65, 4, 8), shirt);
+        torso.position.y = 1.33; torso.castShadow = true; g.add(torso);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(.25, 12, 10), skin);
+        head.position.y = 2.04; head.castShadow = true; g.add(head);
+        const legs = [];
+        for (const x of [-.16, .16]) {
+          const leg = new THREE.Mesh(new THREE.CapsuleGeometry(.12, .52, 3, 6), pants);
+          leg.position.set(x, .54, 0); leg.castShadow = true; g.add(leg); legs.push(leg);
+        }
+        for (const x of [-.39, .39]) {
+          const arm = new THREE.Mesh(new THREE.CapsuleGeometry(.095, .52, 3, 6), shirt);
+          arm.position.set(x, 1.36, 0); arm.rotation.z = x * 1.15; arm.castShadow = true; g.add(arm);
+        }
+        g.position.set(0, 0, 7.8); scene.add(g);
+        return { group: g, legs };
+      }
+      const player = makePlayer();
+
+      const rainCount = 1150;
+      const rainPositions = new Float32Array(rainCount * 3);
+      for (let i = 0; i < rainCount; i++) {
+        rainPositions[i * 3] = (Math.random() - .5) * 42;
+        rainPositions[i * 3 + 1] = Math.random() * 24;
+        rainPositions[i * 3 + 2] = (Math.random() - .5) * 55;
+      }
+      const rainGeo = new THREE.BufferGeometry();
+      rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
+      const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xc3d3d8, size: .075, transparent: true, opacity: .5 }));
+      scene.add(rain);
+
+      const puddleMat = new THREE.MeshStandardMaterial({ color: 0x626e70, roughness: .22, metalness: .28, transparent: true, opacity: .47 });
+      for (let i = 0; i < 18; i++) {
+        const puddle = new THREE.Mesh(new THREE.CircleGeometry(.35 + Math.random() * .75, 16), puddleMat);
+        puddle.rotation.x = -Math.PI / 2;
+        puddle.rotation.z = Math.random() * 3;
+        puddle.scale.y = .3 + Math.random() * .5;
+        puddle.position.set((Math.random() - .5) * 9, .064, (Math.random() - .5) * 82);
+        scene.add(puddle);
+      }
+
+      const keys = new Set();
+      const clock = new THREE.Clock();
+      let walking = false, jobActive = false, jobCompleted = false, money = 125000, elapsed = 0;
+      const interaction = document.querySelector("#interaction");
+      const toast = document.querySelector("#toast");
+      const moneyNode = document.querySelector("#money");
+      const clockNode = document.querySelector("#clock");
+      const missionTitle = document.querySelector("#missionTitle");
+      const missionNote = document.querySelector("#missionNote");
+      const fmtMoney = value => "Rp " + value.toLocaleString("id-ID");
+      addEventListener("keydown", event => {
+        const key = event.key.toLowerCase();
+        if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
+        keys.add(key);
+        if (key === "e" && player.group.position.distanceTo(deliveryBike.position) < 3.4 && !jobActive && !jobCompleted) {
+          jobActive = true;
+          missionTitle.textContent = "Antar pesanan ke tujuan";
+          missionNote.textContent = "Tujuan ada di ujung jalan. Terus berjalan ke arah selatan.";
+          interaction.innerHTML = "<span>✓</span><span>Pesanan diambil · antar ke tujuan</span>";
+          toast.textContent = "Pesanan diambil · tujuan di ujung jalan";
+          toast.classList.add("show");
+          setTimeout(() => toast.classList.remove("show"), 2600);
+        }
+      });
+      addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+      addEventListener("blur", () => keys.clear());
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), .04);
+        elapsed += dt;
+        const p = player.group.position;
+        const speed = keys.has("shift") ? 8.5 : 5.1;
+        const dx = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0);
+        const dz = (keys.has("s") || keys.has("arrowdown") ? 1 : 0) - (keys.has("w") || keys.has("arrowup") ? 1 : 0);
+        walking = dx !== 0 || dz !== 0;
+        if (walking) {
+          const len = Math.hypot(dx, dz) || 1;
+          p.x = THREE.MathUtils.clamp(p.x + dx / len * speed * dt, -5.3, 5.3);
+          p.z = THREE.MathUtils.clamp(p.z + dz / len * speed * dt, -69, 69);
+          player.group.rotation.y = Math.atan2(-dx, dz);
+          player.legs.forEach((leg, i) => { leg.rotation.x = Math.sin(elapsed * 11 + i * Math.PI) * .5; });
+        } else {
+          player.legs.forEach(leg => { leg.rotation.x *= .75; });
+        }
+        const camTarget = new THREE.Vector3(p.x, 3.2, p.z + 7.9);
+        camera.position.lerp(camTarget, 1 - Math.pow(.001, dt));
+        camera.lookAt(p.x, 1.3, p.z - 1.8);
+
+        const nearBike = p.distanceTo(deliveryBike.position) < 3.4;
+        interaction.classList.toggle("visible", nearBike && !jobActive && !jobCompleted);
+        if (jobActive && p.z < -24 && p.z > -40) {
+          jobActive = false;
+          jobCompleted = true;
+          money += 25000;
+          moneyNode.textContent = fmtMoney(money);
+          missionTitle.textContent = "Pesanan berhasil diantar";
+          missionNote.textContent = "Upah Rp 25.000 masuk ke dompetmu.";
+          toast.textContent = "Pesanan terkirim · +Rp 25.000";
+          toast.classList.add("show");
+          setTimeout(() => toast.classList.remove("show"), 2600);
+        }
+        deliveryBike.position.y = Math.sin(elapsed * 2.2) * .025;
+        traffic.forEach((carMesh, i) => {
+          carMesh.position.z += (i % 2 ? 1 : -1) * dt * .65;
+          if (carMesh.position.z > 65) carMesh.position.z = -65;
+          if (carMesh.position.z < -65) carMesh.position.z = 65;
+        });
+        const rainAttr = rainGeo.attributes.position;
+        for (let i = 0; i < rainCount; i++) {
+          rainPositions[i * 3 + 1] -= dt * (10 + (i % 5));
+          rainPositions[i * 3] += dt * .45;
+          if (rainPositions[i * 3 + 1] < .15) {
+            rainPositions[i * 3 + 1] = 18 + Math.random() * 8;
+            rainPositions[i * 3] = p.x + (Math.random() - .5) * 34;
+            rainPositions[i * 3 + 2] = p.z + (Math.random() - .5) * 42;
+          }
+        }
+        rainAttr.needsUpdate = true;
+        rain.position.set(p.x, 0, p.z);
+        const minutes = (42 + Math.floor(elapsed / 6)) % 60;
+        const hours = (17 + Math.floor((42 + Math.floor(elapsed / 6)) / 60)) % 24;
+        clockNode.textContent = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+        renderer.render(scene, camera);
+      }
+      animate();
+      addEventListener("resize", () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+      });
+      setTimeout(() => document.querySelector("#loading").classList.add("hidden"), 900);
+    </script>
+  </body>
+</html>

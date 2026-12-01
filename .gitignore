@@ -1,0 +1,4 @@
+godot/.godot/
+godot/.import/
+__pycache__/
+*.py[cod]
