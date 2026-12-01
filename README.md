@@ -1,65 +1,94 @@
-# Nusantara — Eksplorasi Data Jakarta
+# Nusantara — Simulasi Dunia Hidup
 
-Game eksplorasi Jakarta Pusat. Jalan, footprint bangunan, dan lokasi usaha di area Sarinah–Thamrin berasal dari OpenStreetMap (OSM). Proyek memakai renderer Compatibility agar lebih sesuai dengan perangkat grafis terintegrasi.
+Dunia bersama (multiplayer) yang dikejar sedekat mungkin dengan dunia nyata. Dimulai dari Indonesia, lalu diperluas bertahap ke negara lain.
 
-## Proyek Godot
+Pemain bisa berjalan dan berkendara di jalan aspal sungguhan, mampir ke SPBU, Indomaret, Alfamart, dan rumah sakit, membeli tanah dan rumah, membangun, bertani, bekerja sebagai pegawai, menjabat sampai gubernur, membuat paspor, lalu melancong ke negara lain. Cuaca dan kejadian alam mengikuti Indonesia: hujan, panas, banjir, gempa.
+
+> **Untuk Claude pelaksana:** baca [CLAUDE.md](CLAUDE.md) dulu. Di sana ada tabel 'Kamu Claude N' yang menunjuk tugasmu.
+
+## Arah
+
+- **Engine: Godot 4.7.2 (GDScript)** untuk laptop dan HP. Ringan, gratis, dan filenya berbentuk teks sehingga mudah dikerjakan banyak Claude lewat GitHub.
+- **Satu dunia bersama**, bukan banyak dunia terpisah.
+- **Dunia dari data peta nyata** (OpenStreetMap): jalan, bangunan, dan tempat penting mengikuti Indonesia sungguhan.
+- **Dibangun bertahap** dalam gelombang. Gelombang berikutnya baru ditulis setelah gelombang sebelumnya selesai dan ditinjau.
+- **Tampilan:** dikejar sedekat mungkin dengan nyata. Dengan Godot di laptop dan HP biasa, kualitas setingkat GTA 6 tidak akan tercapai. Yang bisa dicapai: pencahayaan dan cuaca tropis yang meyakinkan, detail lokal Indonesia (warung, angkot, motor, kabel listrik), dan aset 3D yang bagus. **Aset 3D adalah penentu utama** dan tidak dibuat oleh Claude; harus dari Blender atau sumber aset lain.
+
+## Status saat ini: prototipe awal
+
+Sudah ada (satu pemain, area Sarinah–Thamrin, Jakarta Pusat):
+- Jalan, footprint bangunan, dan lokasi usaha dari data OpenStreetMap.
+- Cuaca Jakarta langsung dari Open-Meteo (dengan cache), hujan, serta posisi matahari dan bulan sesuai jam Jakarta.
+- Peta mini, info tempat terdekat, kontrol sentuh untuk HP, penyimpanan posisi di perangkat.
+- Renderer Compatibility (dipilih agar jalan di grafis terintegrasi). Karakter dan bangunan masih berbentuk sederhana.
+
+Belum ada: server dan pemain lain, kendaraan yang bisa dikemudikan, uang dan pekerjaan, tanah dan rumah, bertani, jabatan, paspor, bencana.
+
+**Catatan:** README versi lama menyebut pesanan kurir, saldo, dan rasa lapar, dan ada file uji `godot/tests/test_gameplay_features.gd`, tetapi fitur itu tidak terlihat di `godot/scripts/main.gd`. Hal ini ditinjau oleh G1-A1.
+
+## Rancangan
+
+| Lapisan | Rencana |
+|---|---|
+| Klien | Godot 4.7.2, laptop dan HP (web/Android), profil kualitas bertingkat |
+| Dunia | Data OSM dipecah per potongan (chunk) dan dimuat sesuai posisi pemain |
+| Server | Satu server otoritatif menentukan keadaan dunia (waktu, cuaca, kepemilikan, uang); klien hanya menampilkan. Rincian ditetapkan G1-A1 lewat ADR |
+| Database | Akun, uang (buku besar yang tidak bisa diubah klien), tanah, rumah, jabatan |
+| Cuaca | Waktu dan cuaca sinkron untuk semua pemain di wilayah yang sama; mode data nyata (Open-Meteo, BMKG bila syaratnya mengizinkan) dan mode simulasi |
+
+## Roadmap
+
+| Gelombang | Fokus | Isi ringkas | Status |
+|---|---|---|---|
+| G1 | Fondasi | Merapikan kode prototipe menjadi modul, pipeline data per chunk, dunia, kendaraan, backend dunia bersama, cuaca dan waktu, karakter dan NPC, UI dan aset | Tugas siap, belum dikerjakan |
+| G2 | Pilot bisa dimainkan | Area pilot diperluas, jalan kaki dan mengemudi, SPBU/minimarket berfungsi, cuaca dari server, login, dua pemain saling melihat | Belum |
+| G3 | Ekonomi dan properti | Uang, kerja, beli tanah dan rumah, membangun, bertani | Belum |
+| G4 | Masyarakat | Jabatan, pemilihan sampai gubernur, peraturan wilayah, layanan publik | Belum |
+| G5 | Dunia luar | Paspor, imigrasi, bandara, negara kedua | Belum |
+| G6 | Perluasan | Indonesia penuh, rilis HP, tambah negara satu per satu | Belum |
+
+Rincian dan ide masa depan ada di [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Privasi dan batas
+
+- Rumah dan bangunan mengikuti bentuk dari data peta, tetapi **penghuni dan pemilik bersifat fiktif** (NPC atau kosong sampai dibeli pemain). Data pribadi warga tidak dipakai.
+- Jual-beli di dalam game hanya memindahkan kepemilikan di dalam game, bukan hak atas properti asli.
+- Game **tidak melacak orang atau kendaraan pribadi**. Orang dan lalu lintas bersifat simulasi yang mengikuti pola nyata. Posisi asli hanya untuk data publik yang memang terbuka (misalnya transportasi umum, pesawat, kapal) bila sumbernya tersedia dan syaratnya mengizinkan.
+- Ada rencana jalur permintaan hapus atau sensor bagi warga yang tidak ingin bangunannya tampil rinci.
+- Periksa syarat lisensi data dan aturan perlindungan data pribadi (UU PDP) sebelum rilis publik.
+
+## Menjalankan prototipe
 
 1. Buka Godot 4.7.2.
 2. Pilih **Import** atau **Scan**, lalu pilih `godot/project.godot`.
-3. Jalankan proyek dengan **F6** (scene utama) atau **F5**.
+3. Jalankan dengan **F5** (atau **F6** untuk scene yang terbuka).
 
-### Ekspor Web dan Vercel
+Kontrol: `W A S D` / tombol panah untuk berjalan, `Shift` berlari, `E` info tempat OSM terdekat, `T` perbarui cuaca langsung. Di HP: joystick, tombol LARI dan INFO. Peta mini bisa diperbesar dengan mengetuknya.
 
-Preset ekspor Web memakai mode single-thread agar dapat berjalan di hosting statis tanpa header cross-origin khusus. Pastikan template ekspor Godot 4.7.2 sudah terpasang, lalu jalankan perintah berikut dari root repositori:
-
-```powershell
-Godot_v4.7.2-stable_win64_console.exe --headless --path godot --export-release Web build\web\index.html
-```
-
-`vercel.json` mengarahkan Vercel untuk menyajikan hasil ekspor dari `godot/build/web`. Hubungkan repositori ini ke Vercel dan deploy ulang setelah ekspor dibuat. Untuk pembaruan berikutnya, ekspor ulang ke folder yang sama lalu commit hasil ekspor bersama perubahan game. Simpanan `user://` di browser bergantung pada izin penyimpanan situs/browser.
-
-Ekspor Web menampilkan bayangan dinamis dengan jarak bayangan yang dibatasi, mengurangi partikel hujan menjadi 55 (hujan ringan) dan 95 (hujan lebat), serta memakai detail jendela fasad lebih jarang tanpa pantulan tambahan. Interpolasi fisika dan minimap statis membantu menjaga gerakan pemain tetap halus tanpa memperbarui geometri peta setiap frame. Ketuk/klik minimap untuk memperbesar; ketuk/klik lagi untuk menutupnya. Tombol LARI di layar sentuh bekerja sebagai tombol aktif/nonaktif, sedangkan Shift di keyboard tetap ditahan untuk berlari. Kanvas Web menyesuaikan ukuran browser; perangkat layar sentuh mendapat joystick virtual, tombol lari, dan tombol info. Splash screen dan ikon Godot untuk halaman Web dinonaktifkan. Runtime WebAssembly saat ini sekitar 39,5 MB sebelum kompresi, sedangkan data game sekitar 548 KB; mengurangi ukuran runtime lebih jauh memerlukan template ekspor Godot khusus.
-
-Kontrol:
-
-- `W`, `A`, `S`, `D` / tombol panah: berjalan
-- `Shift`: berlari
-- `E`: tampilkan informasi tempat OSM di dekat pemain
-- `T`: minta pembaruan cuaca Jakarta dari Open-Meteo
-- Layar sentuh: joystick kiri untuk berjalan, **LARI** untuk berlari, **INFO** untuk melihat tempat OSM
-
-Minimap menampilkan jalan, bangunan, lokasi usaha dari OSM, dan posisi pemain. Tidak ada kendaraan atau pejalan kaki buatan yang ditampilkan sebagai data nyata. Tempat yang dipetakan dapat didekati untuk melihat nama dari OSM.
-
-Jam HUD memakai waktu sistem perangkat yang dikonversi ke WIB dan berjalan pada kecepatan nyata; jam tidak dipercepat. Akurasinya bergantung pada jam perangkat. Posisi pemain disimpan di `user://nusantara_save.cfg`.
-
-## Data peta OSM
-
-Peta permainan saat ini adalah satu potongan area Sarinah–Thamrin, bukan seluruh Indonesia. Jalan dan footprint bangunan mengikuti data OSM. Tinggi memakai tag `height` atau `building:levels` bila ada; jika tidak, nilainya perkiraan dan diberi `height_source: estimated`. Geometri `building:part`, `min_height`, bentuk/arah atap, material, dan warna digunakan jika ditandai OSM. Bentuk atap dan detail fasad yang tidak ada di data tidak dibuat-buat. Snapshot terbaru mencakup 2.257 footprint, tetapi hanya 2 bagian bangunan dan hampir tidak ada tag atap/fasad. Karena itu banyak bangunan tetap berupa massa sederhana; OSM footprint bukan model 3D terukur. Fasad yang benar-benar sesuai perlu sumber model 3D/BIM/fotogrametri tersendiri.
-
-Game mencoba mengambil jalan, bangunan, dan tempat usaha terbaru dari Overpass API saat cache lokal belum berumur enam jam. Cache disimpan di `user://central_jakarta_map_cache.json`. Jika server tidak merespons atau perangkat offline, game memakai cache terakhir; jika belum ada cache, game memakai snapshot bawaan. HUD menandai sumber peta sebagai `LIVE`, `CACHE`, atau `SNAPSHOT`. Server Overpass publik dapat sibuk atau tidak tersedia, jadi `LIVE` tidak dijamin setiap sesi.
-
-Cuaca Jakarta diambil dari kondisi terkini model cuaca [Open-Meteo](https://open-meteo.com/), diperbarui setiap 15 menit dan dapat diminta ulang dengan `T`. Ini data model yang diperbarui berkala, bukan pembacaan sensor per detik. Jika API gagal, kondisi terakhir dari `user://jakarta_weather_cache.json` dipakai dan ditandai `CACHE`; tanpa cache, HUD menampilkan cuaca tidak tersedia dan hujan tidak dibuat-buat. Game tidak menampilkan lalu lintas, pejalan kaki, misi, ekonomi, atau kebutuhan pemain palsu karena belum ada sumber live yang terintegrasi untuk data tersebut.
-
-Posisi matahari, arah bayangan, warna langit, dan intensitas cahaya dihitung dari tanggal/jam perangkat, zona WIB, serta koordinat Jakarta. Posisi bulan dan perkiraan fasenya turut mengatur cahaya malam serta bayangannya; bulan hanya menerangi saat berada di atas horizon, dengan intensitas bergantung pada fase dan cuaca. Jam perangkat harus benar agar pencahayaan akurat. Peta dapat diperbesar dengan roda mouse atau pinch di layar sentuh dan digeser saat diperbesar; tidak ada batas maksimum zoom-in. Data peta dapat memakai cache atau snapshot bawaan saat layanan Overpass tidak tersedia; indikator sumber di HUD membedakan kondisi tersebut dari `LIVE`.
-
-Kredit peta: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Data OSM dan basis data turunannya tunduk pada [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Kredit cuaca: [Open-Meteo](https://open-meteo.com/).
-
-Untuk memperbarui potongan peta, jalankan dari folder proyek:
+Memperbarui potongan peta (butuh internet):
 
 ```powershell
 python tools\import_osm.py --bbox 106.8175,-6.1925,106.8285,-6.1815 --output godot\data\central_jakarta_map.json
 ```
 
-Importer membutuhkan koneksi internet untuk mengunduh snapshot OSM.
-
-Uji konektivitas rute OSM dari PowerShell:
+Uji konektivitas rute OSM:
 
 ```powershell
 Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/test_osm_navigation.gd
-Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/test_osm_buildings.gd
-Godot_v4.7.2-stable_win64_console.exe --headless --path godot --script res://tests/test_gameplay_features.gd
 ```
 
-## Preview browser
+Preview browser versi lama (Three.js) masih ada di `index.html`: jalankan `python -m http.server 4187` lalu buka `http://localhost:4187`. Versi ini membutuhkan internet untuk memuat Three.js.
 
-Preview browser lama masih tersedia di `index.html`, tetapi berbeda dari game Godot dan bukan halaman yang digunakan deployment Vercel ketika hasil ekspor Web tersedia.
+## Dokumen
+
+| Dokumen | Isi |
+|---|---|
+| [CLAUDE.md](CLAUDE.md) | Pintu masuk untuk 8 Claude pelaksana |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Gelombang, urutan, dan ide masa depan |
+| [docs/prompts/G1-ATURAN.md](docs/prompts/G1-ATURAN.md) | Aturan bersama gelombang 1 |
+| [docs/prompts/](docs/prompts/) | Tugas G1-A1 sampai G1-A8 |
+| [docs/CONTRACT_CHANGES.md](docs/CONTRACT_CHANGES.md) | Usulan perubahan kontrak antar modul |
+
+## Atribusi data
+
+© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Data OSM dan basis data turunan tunduk pada [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Cuaca: Open-Meteo. Atribusi ini wajib tampil di dalam game.
