@@ -18,6 +18,11 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 
 show_image=false
 
+[autoload]
+
+EventBus="*res://core/event_bus.gd"
+ModuleHost="*res://core/module_host.gd"
+
 [display]
 
 window/size/viewport_width=1280
