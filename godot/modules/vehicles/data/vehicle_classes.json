@@ -1,0 +1,11 @@
+{
+  "_catatan": "Angka adalah perkiraan awal untuk penyeimbangan game, bukan data resmi pabrikan. Perlu ditinjau.",
+  "classes": [
+    {"id": "mobil_penumpang", "name_id": "Mobil Penumpang", "category": "car", "fuel_type": "pertalite", "mass_kg": 1100.0, "tank_l": 40.0, "consumption_l_per_100km": 8.0, "max_speed_kmh": 160.0, "engine_power_kw": 70.0, "seats": 5, "wheels": 4, "grip_dry": 1.0, "grip_wet": 0.7, "grip_flooded": 0.3},
+    {"id": "pikap", "name_id": "Mobil Pikap", "category": "truck", "fuel_type": "pertalite", "mass_kg": 1300.0, "tank_l": 45.0, "consumption_l_per_100km": 10.0, "max_speed_kmh": 120.0, "engine_power_kw": 70.0, "seats": 3, "wheels": 4, "grip_dry": 0.95, "grip_wet": 0.65, "grip_flooded": 0.3},
+    {"id": "angkot", "name_id": "Angkot", "category": "bus", "fuel_type": "solar", "mass_kg": 1500.0, "tank_l": 45.0, "consumption_l_per_100km": 11.0, "max_speed_kmh": 100.0, "engine_power_kw": 60.0, "seats": 12, "wheels": 4, "grip_dry": 0.9, "grip_wet": 0.6, "grip_flooded": 0.3},
+    {"id": "bus", "name_id": "Bus", "category": "bus", "fuel_type": "solar", "mass_kg": 9000.0, "tank_l": 200.0, "consumption_l_per_100km": 30.0, "max_speed_kmh": 100.0, "engine_power_kw": 180.0, "seats": 40, "wheels": 6, "grip_dry": 0.85, "grip_wet": 0.55, "grip_flooded": 0.25},
+    {"id": "truk", "name_id": "Truk", "category": "truck", "fuel_type": "solar", "mass_kg": 8000.0, "tank_l": 200.0, "consumption_l_per_100km": 28.0, "max_speed_kmh": 90.0, "engine_power_kw": 150.0, "seats": 3, "wheels": 6, "grip_dry": 0.85, "grip_wet": 0.55, "grip_flooded": 0.25},
+    {"id": "motor", "name_id": "Sepeda Motor", "category": "motorcycle", "fuel_type": "pertalite", "mass_kg": 110.0, "tank_l": 4.2, "consumption_l_per_100km": 2.0, "max_speed_kmh": 110.0, "engine_power_kw": 7.0, "seats": 2, "wheels": 2, "grip_dry": 1.0, "grip_wet": 0.6, "grip_flooded": 0.2}
+  ]
+}
