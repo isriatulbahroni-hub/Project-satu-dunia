@@ -11,6 +11,7 @@ declare -A MARKERS=(
   [tests/vehicles/test_fuel_and_catalog.gd]="Uji kendaraan lulus."
   [tests/vehicles/test_damage_state.gd]="Uji kerusakan kendaraan lulus."
   [tests/vehicles/test_scripts_load.gd]="Uji pemuatan skrip kendaraan lulus."
+  [tests/vehicles/test_drive_smoke.gd]="Uji berkendara kendaraan lulus."
 )
 
 failed=0

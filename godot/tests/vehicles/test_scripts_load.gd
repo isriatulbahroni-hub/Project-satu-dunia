@@ -1,6 +1,6 @@
 extends SceneTree
 ## Mendeteksi galat pemuatan pada skrip kendaraan yang tidak disentuh uji lain
-## (raycast_vehicle.gd dan module.gd). Jika ada galat sintaks, uji ini gagal di CI.
+## (raycast_vehicle.gd, module.gd, dan scene uji berkendara). Jika ada galat sintaks, uji ini gagal di CI.
 
 var failures := 0
 
@@ -22,6 +22,7 @@ func _run() -> void:
 		"res://modules/vehicles/damage_state.gd",
 		"res://modules/vehicles/raycast_vehicle.gd",
 		"res://modules/vehicles/module.gd",
+		"res://modules/vehicles/dev/test_drive.gd",
 	]
 	for path in paths:
 		var script: Variant = load(path)
