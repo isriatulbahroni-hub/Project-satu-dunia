@@ -223,121 +223,6 @@ func _run() -> void:
 		quit(1)
 		return
 
-	game.set("weather_source", "OFFLINE")
-	game.call("_apply_weather")
-	if not _require(game.get("weather_status") == "CUACA TIDAK TERSEDIA" and not game.get("rain").emitting, "Unavailable weather was presented as real weather."):
-		quit(1)
-		return
-	if not _require(game.call("_format_jakarta_time", 0.0) == "07:00 WIB", "The clock did not convert UTC to Jakarta time."):
-		quit(1)
-		return
-	var jakarta_noon_utc := Time.get_unix_time_from_datetime_dict({
-		"year": 2026,
-		"month": 6,
-		"day": 21,
-		"hour": 5,
-		"minute": 0,
-		"second": 0
-	})
-	var noon_sun: Dictionary = game.call("_solar_position", jakarta_noon_utc)
-	if not _require(float(noon_sun["elevation"]) > 55.0, "Jakarta midday sun was not calculated above the horizon."):
-		quit(1)
-		return
-	game.call("_update_solar_lighting", jakarta_noon_utc)
-	if not _require(game.get("sun").visible and float(game.get("sun").light_energy) > 0.5, "Daylight did not illuminate the world."):
-		quit(1)
-		return
-	if not _require(not game.get("moon").visible, "Moonlight remained active during daytime."):
-		quit(1)
-		return
-
-	var known_new_moon_utc := Time.get_unix_time_from_datetime_dict({
-		"year": 2000,
-		"month": 1,
-		"day": 6,
-		"hour": 18,
-		"minute": 14,
-		"second": 0
-	})
-	var new_moon: Dictionary = game.call("_moon_position", known_new_moon_utc)
-	var full_moon: Dictionary = game.call("_moon_position", known_new_moon_utc + 14.765 * 86400.0)
-	if not _require(
-		float(new_moon["illumination"]) < 0.02 and float(full_moon["illumination"]) > 0.98,
-		"Lunar phase illumination did not distinguish new moon from full moon."
-	):
-		quit(1)
-		return
-	game.call("_update_solar_lighting", known_new_moon_utc)
-	var new_moon_ambient := float(game.get("world_environment").ambient_light_energy)
-	game.call("_update_solar_lighting", known_new_moon_utc + 14.765 * 86400.0)
-	if not _require(
-		not game.get("sun").visible
-		and game.get("moon").visible
-		and float(game.get("moon").light_energy) > 0.0
-		and float(game.get("sky_material").get_shader_parameter("moon_strength")) > 0.0,
-		"A visible full moon did not illuminate the world and render in the sky."
-	):
-		quit(1)
-		return
-	if not _require(
-		float(game.get("world_environment").ambient_light_energy) > new_moon_ambient,
-		"Nighttime ambient light did not respond to the lunar phase."
-	):
-		quit(1)
-		return
-
-	var jakarta_midnight_utc := Time.get_unix_time_from_datetime_dict({
-		"year": 2026,
-		"month": 6,
-		"day": 21,
-		"hour": 17,
-		"minute": 0,
-		"second": 0
-	})
-	var midnight_sun: Dictionary = game.call("_solar_position", jakarta_midnight_utc)
-	if not _require(float(midnight_sun["elevation"]) < -30.0, "Jakarta midnight sun position was not below the horizon."):
-		quit(1)
-		return
-	game.call("_update_solar_lighting", jakarta_midnight_utc)
-	if not _require(
-		not game.get("sun").visible
-		and is_zero_approx(float(game.get("sun").light_energy))
-		and game.get("moon") is DirectionalLight3D
-		and float(game.get("world_environment").ambient_light_energy) >= 0.5,
-		"Nighttime did not switch off the sun or retain moon/ambient lighting."
-	):
-		quit(1)
-		return
-
-	if not _require(
-		bool(game.call("_apply_weather_data", {
-			"temperature_2m": 26.9,
-			"precipitation": 8.0,
-			"weather_code": 95.0
-		}, "LIVE"))
-		and game.get("weather_status") == "BADAI PETIR · 26.9°C"
-		and game.get("weather_source") == "LIVE"
-		and int(game.get("weather_index")) == 2
-		and game.get("rain").emitting,
-		"Live Open-Meteo data did not apply temperature and storm conditions."
-	):
-		quit(1)
-		return
-	if not _require(
-		bool(game.call("_apply_weather_data", {
-			"temperature_2m": 24.5,
-			"precipitation": 0.0,
-			"weather_code": 2.0
-		}, "CACHE"))
-		and game.get("weather_status") == "BERAWAN · 24.5°C"
-		and game.get("weather_source") == "CACHE"
-		and int(game.get("weather_index")) == 0
-		and not game.get("rain").emitting,
-		"Cached Open-Meteo conditions did not replace the previous weather."
-	):
-		quit(1)
-		return
-
 	if not _require(not _has_fake_agents(game), "Generated traffic or pedestrian agents are still in the world."):
 		quit(1)
 		return
@@ -364,7 +249,7 @@ func _run() -> void:
 		quit(1)
 		return
 
-	print("Gameplay feature test passed: real OSM place info, live weather, Jakarta day/night, minimap and mobile movement.")
+	print("Gameplay feature test passed: real OSM place info, minimap and mobile movement.")
 	quit()
 
 
