@@ -36,3 +36,9 @@ Masalah: UI, NPC, dan jaringan perlu tahu kapan pemain naik atau turun kendaraan
 Usulan: tambah `vehicle_entered(player_id: int, vehicle_id: int)` dan `vehicle_exited(player_id: int, vehicle_id: int)` ke `core/event_bus.gd`.
 Dampak: perubahan kecil di berkas milik G1-A1; tidak mengubah sinyal yang sudah ada.
 Status: diusulkan
+
+## [2026-12-03] G1-A3 -> G1-A6 / G1-A1: lampu malam bangunan
+Masalah: shader fasad bangunan punya parameter `night` (0..1) untuk menyalakan jendela, tetapi tidak ada yang mengisinya; bangunan selalu tampak siang.
+Usulan: modul cuaca/waktu (G1-A6) memanggil `OSMCity.set_night_amount(x)` (atau `BuildingLayer.set_night_amount`) dengan x = 0 siang sampai 1 malam, misalnya dari ketinggian matahari (0 bila matahari > 6 derajat, naik ke 1 saat < -6 derajat). Sambungannya lewat `main.gd` (G1-A1) atau sinyal EventBus baru `night_amount_changed(amount: float)`.
+Dampak: perubahan kecil di `main.gd` atau `core/event_bus.gd`; modul dunia sudah siap menerima.
+Status: diusulkan

@@ -15,6 +15,25 @@ Setiap gelombang harus menghasilkan sesuatu yang bisa dijalankan dan ditinjau. G
 
 G2 sampai G6 hanya kerangka. Kriteria rinci ditulis saat gelombang itu dimulai. Ukuran data dan biaya server memengaruhi G6.
 
+## Rincian tahap berikutnya (diperbarui 3 Des 2026)
+
+Urutan pengembangan yang disepakati: jangan membuat seluruh Indonesia lebih dulu; bangun satu kawasan yang benar-benar berfungsi. Daftar ini melengkapi tabel gelombang di atas; tiap butir dikerjakan Claude lain saat gelombangnya dimulai.
+
+**Tahap 1, Fondasi (G1), sisa pekerjaan**
+- Sudah: kualitas bangunan dan performanya (G1-A3 sebagian, lihat `docs/status/G1-A3.md`).
+- Belum: pindahkan `osm_city.gd`, pemuatan chunk bertahap, jalan (marka, trotoar, penyeberangan), tempat penting bertipe, lahan, tanah tidak datar, dukungan multipolygon OSM di pipeline, data tempat penting (rumah sakit, puskesmas, sekolah, masjid, pasar, bank, ATM, kantor pemerintahan, transportasi umum), kualitas visual lanjutan (aset pengganti prosedural).
+- Belum: preset ekspor Android dan PWA (G1-A8), pengaturan grafis rendah/sedang/tinggi dan optimasi HP kelas bawah, sambungan `set_night_amount` ke waktu.
+
+**Tahap 2, Dunia multiplayer (G2)**: login dan profil (migrasi Supabase belum pernah dijalankan: jalankan dan uji), server otoritatif, pemain saling melihat, sinkronisasi posisi, chat, penyimpanan token login di perangkat, pemulihan saat koneksi putus. Tambahan yang belum terjadwal: **anti-cheat dasar, moderasi (lapor dan blokir), backup database, pemantauan server** harus ada sebelum uang masuk di G3.
+
+**Tahap 3, Kendaraan dan NPC (G2-G3)**: mengemudi (modul G1-A4), lalu lintas, warga berjalan, bekerja dan pulang, transportasi umum, SIM dan bengkel.
+
+**Tahap 4, Kehidupan ekonomi (G3)**: uang, pekerjaan, toko, properti (skema kepemilikan tanah dan rumah belum ada), pertanian, perdagangan, sistem transaksi aman, notifikasi, admin panel.
+
+**Tahap 5, Pemerintahan dan sosial (G4)**: jabatan, pemilihan, keluarga, komunitas, layanan publik.
+
+**Tahap 6, Perluasan dunia (G5-G6)**: Indonesia lebih luas, lalu Malaysia dan negara lain; paspor, bandara, imigrasi.
+
 ## Ide masa depan (belum dijadwalkan)
 
 - **Posisi nyata kendaraan umum, pesawat, dan kapal** bila sumber datanya tersedia dan syaratnya mengizinkan. Kandidat gelombang 3 atau 4.
